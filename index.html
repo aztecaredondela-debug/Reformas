@@ -98,7 +98,7 @@ function calendar(){
  <div class="grid" style="margin-top:8px">${c}</div>
  <h2 id="dh">${fecha(day)}</h2>${D.logs.filter(l=>l.d===day).map(l=>entry(l,1)).join('')}
  ${open.length?`<div class="box"><b>${e?'Editar registro':'Apuntar horas'}</b>
- <label for="fj">Trabajo u obra</label><select id="fj">${open.map(j=>`<option value="${j.id}" ${e?.j===j.id?'selected':''}>${esc(j.name)}</option>`).join('')}</select>
+ <label for="fj">Trabajo u obra</label><select id="fj"><option value="">— Elige trabajo u obra —</option>${open.map(j=>`<option value="${j.id}" ${e?.j===j.id?'selected':''}>${esc(j.name)}</option>`).join('')}</select>
  <label for="fh">Horas trabajadas</label><input id="fh" inputmode="decimal" value="${e?.h??''}">
  <label>Materiales, cantidad y precio por unidad</label><div id="mats">${(e?.m.length?e.m:[null]).map(matRow).join('')}</div>
  <button data-a="mat">Añadir material</button> <button class="go" data-a="saveLog">Guardar día</button><div id="err" class="mute"></div></div>`
@@ -201,6 +201,7 @@ document.addEventListener('click',ev=>{
  if(a==='del'){if(armed===id){D.logs=D.logs.filter(l=>l.id!==id);editing=null;armed='';save()}else armed=id}
  if(a==='saveLog'){
   const h=num($('fh').value);
+  if(!$('fj').value){$('err').textContent='Elige primero el trabajo u obra.';return}
   const m=[...document.querySelectorAll('.mat')].map(r=>({n:r.querySelector('.mn').value.trim(),q:num(r.querySelector('.mq').value||1),p:num(r.querySelector('.mp').value)})).filter(x=>x.n||x.p).map(x=>({...x,n:x.n||'Material'}));
   if(!h&&!m.length){$('err').textContent='Escribe las horas o algún material.';return}
   const l={id:editing||uid,d:day,j:$('fj').value,h,m},i=D.logs.findIndex(x=>x.id===l.id);
