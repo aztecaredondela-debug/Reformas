@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reformas</title>
+<meta name="claude:search" content="Agenda de reformas y electricidad. Se apuntan horas y materiales en un calendario por trabajo u obra, se ven resúmenes y se genera el total de la factura sin IVA. Diseño negro, dorado y verde para móvil.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#14130f;--line:#3a3322;--gold:#d4af37;--green:#2fbf71;--text:#f5f0e1;--mute:#a59d88;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}html{background:var(--bg);scroll-padding-top:env(safe-area-inset-top,0)}
+body{margin:0;background:var(--bg);color:var(--text);font:16px -apple-system,system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:14px 14px 90px}
+header{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+h1{font-size:24px;margin:0;color:var(--gold)}h2{font-size:18px;margin:18px 0 8px;color:var(--gold)}
+button,input,select{font:inherit;font-size:16px;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px;min-width:0}
+button{cursor:pointer}.go{background:var(--green);color:#000;border:0;font-weight:700}.gold{background:var(--gold);color:#000;border:0;font-weight:700}
+input,select{width:100%}label{display:block;color:var(--mute);font-size:14px;margin:10px 0 4px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}.row>.grow{flex:1}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}
+.grid span{color:var(--mute);font-size:12px}
+.grid button{padding:0;height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.grid small{color:var(--green);font-size:11px}.grid .sel{border:2px solid var(--gold)}.grid .today{color:var(--gold);font-weight:800}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:8px 0}
+.mute{color:var(--mute);font-size:14px}.g{color:var(--green)}.total{font-size:30px;color:var(--gold);font-weight:800;text-align:right}
+.mat{display:grid;grid-template-columns:2fr 1fr 1fr 44px;gap:6px;margin-bottom:6px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;background:#000;border-top:1px solid var(--gold);padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1}nav .on{border-color:var(--gold);color:var(--gold)}
+textarea{width:100%;height:180px;background:var(--card);color:var(--text);font-size:14px}
+body{background:radial-gradient(circle at 50% -80px,#3b2f0c,#000 340px) no-repeat #000}
+header{padding:16px;border:1px solid #6b5a1f;border-radius:20px;background:linear-gradient(135deg,#221c09,#0b0b08 60%,#0c2417);box-shadow:0 8px 24px #d4af3722}
+h1{font-size:30px;letter-spacing:.5px;background:linear-gradient(#f6e27a,#c89b2a);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{border-left:4px solid var(--green);padding-left:10px}
+.box{background:linear-gradient(160deg,#1c1a12,#0e0e0a);border-color:#4a3f1c;border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 6px 18px #0008}
+input,select,textarea{background:#080806;border-radius:12px}input:focus,select:focus{outline:2px solid var(--gold)}
+button{border-radius:12px;border-color:#4a3f1c}button:active{transform:scale(.96)}
+.go{background:linear-gradient(#3ddc8a,#1f9d5a);box-shadow:0 4px 14px #2fbf7144}
+.gold{background:linear-gradient(#f3d768,#c49a26);box-shadow:0 4px 14px #d4af3744}
+.grid{gap:4px}.grid button{height:52px;background:#12110c;border-color:#2c2715}
+.grid button:has(small:not(:empty)){background:linear-gradient(#123d27,#0b2016);border-color:var(--green)}
+.grid button.sel{border:2px solid var(--gold);box-shadow:0 0 12px #d4af3777}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}.stats .box{margin:0}.stats b{display:block;font-size:24px;color:var(--gold)}
+nav{background:#0b0a07ee}nav button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:13px;padding:8px}
+nav .on{background:linear-gradient(#f3d768,#c49a26);color:#000;font-weight:700}
+main{padding-bottom:110px}
+.grid button.sel,.grid button.sel:has(small){background:#f3d768!important;border:3px solid #fff!important;color:#000;font-weight:800;box-shadow:0 0 14px #f3d768}
+.grid button.sel small{color:#000}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="Reformas y electricidad"><path d="M6 30 32 8l26 22M13 27v29h38V27" fill="none" stroke="#d4af37" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M36 22 22 42h10l-4 12 15-21H33z" fill="#2fbf71"/></svg>
+<div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div></div>
+</header>
+<div id="v"></div>
+</main>
+<nav id="nav"></nav>
+<script>
+const $=id=>document.getElementById(id);
+let D={jobs:[],logs:[],me:''};
+try{D=JSON.parse(localStorage.getItem('obras'))||D}catch(e){}
+let saveOk=true;
+function save(){try{localStorage.setItem('obras',JSON.stringify(D))}catch(e){saveOk=false}}
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num=s=>Math.max(0,parseFloat(String(s).replace(',','.'))||0);
+const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const fecha=k=>k.split('-').reverse().join('/');
+const job=id=>D.jobs.find(j=>j.id===id);
+let tab='cal',day=key(new Date()),month=new Date(),editing=null,filter='',invoice=null,armed='';
+month.setDate(1);
+
+function totals(logs){
+ let h=0,m=0,mats={};
+ logs.forEach(l=>{h+=l.h;l.m.forEach(x=>{m+=x.q*x.p;const k=x.n.toLowerCase();mats[k]=mats[k]||{n:x.n,q:0,t:0};mats[k].q+=x.q;mats[k].t+=x.q*x.p})});
+ return{h,m,mats:Object.values(mats)};
+}
+const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}</b><span class="g">${l.h} h</span></div><div class="mute">${fecha(l.d)}</div>${l.m.map((x,i)=>`<div class="row" style="margin-top:6px"><span class="grow mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</span>${del&&!job(l.j).done?`<button data-a="editm" data-id="${l.id}" data-i="${i}">Editar</button><button data-a="delm" data-id="${l.id}" data-i="${i}">${armed===l.id+':'+i?'¿Seguro?':'Borrar'}</button>`:''}</div>`).join('')}${del&&job(l.j).done?'<div class="mute">Para corregir, reabre el trabajo desde su factura.</div>':''}</div>`;
+
+const matRow=x=>`<div class="mat"><input class="mn" placeholder="Material" value="${esc(x?.n)}"><input class="mq" inputmode="decimal" placeholder="Cant." value="${x?.q??''}"><input class="mp" inputmode="decimal" placeholder="€/ud" value="${x?.p??''}"><button data-a="rm" aria-label="Borrar material">✕</button></div>`;
+
+function calendar(){
+ const y=month.getFullYear(),m=month.getMonth();
+ let c=['L','M','X','J','V','S','D'].map(d=>`<span>${d}</span>`).join('')+'<span></span>'.repeat((month.getDay()+6)%7);
+ for(let i=1;i<=new Date(y,m+1,0).getDate();i++){
+  const k=key(new Date(y,m,i)),s=totals(D.logs.filter(l=>l.d===k)),h=s.h;
+  c+=`<button data-a="day" data-id="${k}" class="${k===day?'sel':''} ${k===key(new Date())?'today':''}">${i}<small>${h?h+'h':s.mats.length?'€':''}</small></button>`;
+ }
+ const open=D.jobs.filter(j=>!j.done),e=D.logs.find(l=>l.id===editing);
+ return `<div class="row"><button data-a="prev" aria-label="Mes anterior">‹</button><b>${month.toLocaleDateString('es-ES',{month:'long',year:'numeric'})}</b><button data-a="next" aria-label="Mes siguiente">›</button></div>
+ <div class="stats">${(()=>{const M=D.logs.filter(l=>l.d.startsWith(key(month).slice(0,7))),t=totals(M);return `<div class="box"><span class="mute">Horas del mes</span><b>${t.h} h</b></div><div class="box"><span class="mute">Total del mes</span><b>${eur(M.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</b></div>`})()}</div>
+ <div class="grid" style="margin-top:8px">${c}</div>
+ <h2 id="dh">${fecha(day)}</h2>${D.logs.filter(l=>l.d===day).map(l=>entry(l,1)).join('')}
+ ${open.length?`<div class="box"><b>${e?'Editar registro':'Apuntar horas'}</b>
+ <label for="fj">Trabajo u obra</label><select id="fj">${open.map(j=>`<option value="${j.id}" ${e?.j===j.id?'selected':''}>${esc(j.name)}</option>`).join('')}</select>
+ <label for="fh">Horas trabajadas</label><input id="fh" inputmode="decimal" value="${e?.h??''}">
+ <label>Materiales, cantidad y precio por unidad</label><div id="mats">${(e?.m.length?e.m:[null]).map(matRow).join('')}</div>
+ <button data-a="mat">Añadir material</button> <button class="go" data-a="saveLog">Guardar día</button><div id="err" class="mute"></div></div>`
+ :'<div class="box">Para apuntar horas, primero crea un trabajo u obra en la pestaña Trabajos.</div>'}`;
+}
+function jobs(){
+ return `<div class="box"><b>Membrete de la app y la factura</b><label for="me">Nombre o empresa</label><input id="me" value="${esc(D.me)}">${[['sub','Actividad'],['nif','NIF / DNI'],['dir','Dirección'],['tel','Teléfono'],['mail','Correo']].map(([k,n])=>`<label for="b${k}">${n}</label><input id="b${k}" data-biz="${k}" value="${esc(D.biz[k])}">`).join('')}</div><div class="box"><b>Nuevo trabajo u obra</b>
+ <label for="jn">Nombre</label><input id="jn" placeholder="Cocina de Ana">
+ <label for="jt">Tipo</label><select id="jt"><option>Trabajo</option><option>Obra</option></select>
+ <label for="jr">Precio por hora (€)</label><input id="jr" inputmode="decimal">
+ <p><button class="go" data-a="newJob">Crear</button></p><div id="err" class="mute"></div></div>
+ ${D.jobs.map(j=>{const t=totals(D.logs.filter(l=>l.j===j.id));return `<div class="box"><div class="row"><b>${esc(j.name)}</b><span class="${j.done?'mute':'g'}">${j.done?'Finalizado':'Abierto'}</span></div><div class="mute">${j.type}, ${t.h} h a ${eur(j.rate)}<br>Materiales: ${eur(t.m)}<br><b>Total: ${eur(t.h*j.rate+t.m)}</b></div><p><button class="gold" data-a="invoice" data-id="${j.id}">${j.done?'Ver factura':'Finalizar y facturar'}</button> <button data-a="deljob" data-id="${j.id}">${armed==='job'+j.id?'Pulsa otra vez: se borra todo':'Eliminar'}</button></p></div>`}).join('')}`;
+}
+function invoiceText(j){
+ const L=D.logs.filter(l=>l.j===j.id),t=totals(L);
+ return [`FACTURA (sin IVA)`,`Realizado por: ${D.me}`,...memb(),`${j.type}: ${j.name}`,`Fecha: ${fecha(j.done)}`,'',`Mano de obra: ${t.h} h × ${eur(j.rate)} = ${eur(t.h*j.rate)}`,'','Materiales:',...t.mats.map(x=>`- ${x.q} × ${x.n}: ${eur(x.t)}`),`Total materiales: ${eur(t.m)}`,'',`TOTAL: ${eur(t.h*j.rate+t.m)}`,...(j.obs?['','Observaciones:',j.obs]:[])].join('\n');
+}
+function invoiceView(){
+ const j=job(invoice),t=totals(D.logs.filter(l=>l.j===j.id));
+ return `<button data-a="back">Volver</button><h2>Factura de ${esc(j.name)}</h2>
+ <label for="me">Nombre del membrete</label><input id="me" value="${esc(D.me)}">
+ <label for="ir">Precio por hora (€)</label><input id="ir" inputmode="decimal" value="${j.rate}">
+ <label for="cl">Cliente (nombre y dirección)</label><input id="cl" value="${esc(j.client)}">
+ <label for="ob">Observaciones (trabajo realizado)</label><textarea id="ob" style="height:120px;font-size:16px">${esc(j.obs)}</textarea>
+ <div class="box"><div class="row"><span>Mano de obra, ${t.h} h</span><b>${eur(t.h*j.rate)}</b></div>
+ ${t.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}
+ <div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(t.h*j.rate+t.m)}</div><div class="mute" style="text-align:right">Sin IVA</div></div>
+ <button class="gold" data-a="word">Descargar en Word</button> <button class="go" data-a="copy">Copiar factura</button> <button data-a="reopen">Reabrir trabajo</button><div id="out"></div>`;
+}
+function hd(){$('bn').textContent=D.me;$('bs').textContent=D.biz.sub||''}
+const memb=()=>{const b=D.biz;return[b.sub,b.nif&&'NIF: '+b.nif,b.dir,b.tel&&'Tel. '+b.tel,b.mail].filter(Boolean)};
+function logo(){
+ const c=document.createElement('canvas');c.width=c.height=256;
+ const g=c.getContext('2d');g.scale(4,4);g.lineWidth=4;g.lineJoin=g.lineCap='round';g.strokeStyle='#000';
+ g.stroke(new Path2D('M6 30 32 8l26 22M13 27v29h38V27'));g.fillStyle='#000';g.fill(new Path2D('M36 22 22 42h10l-4 12 15-21H33z'));
+ return c.toDataURL('image/png').split(',')[1];
+}
+async function word(j){
+ const out=$('out');
+ try{
+  const dl=window.claude?await window.claude.use('downloads'):{save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();a.remove()}};
+  if(!dl||!window.JSZip){out.innerHTML='<p class="mute">Aquí no se puede descargar. Usa Copiar factura.</p>';return}
+  const x=s=>esc(s).replace(/[\u0000-\u0008\u000b-\u001f]/g,'');
+  const R=(s,o={})=>`<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>${o.b?'<w:b/>':''}<w:color w:val="000000"/><w:sz w:val="${o.s||21}"/></w:rPr><w:t xml:space="preserve">${x(s)}</w:t></w:r>`;
+  const P=(runs,al,after=40,line)=>`<w:p><w:pPr>${line?`<w:pBdr><w:bottom w:val="single" w:sz="18" w:space="8" w:color="${line}"/></w:pBdr>`:''}<w:spacing w:after="${after}"/><w:jc w:val="${al||'left'}"/></w:pPr>${runs}</w:p>`;
+  const cell=(w,body,fill,bottom,span)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span?`<w:gridSpan w:val="${span}"/>`:''}${fill||bottom?`<w:tcBorders><w:bottom w:val="single" w:sz="${fill?16:4}" w:color="000000"/></w:tcBorders>`:''}<w:vAlign w:val="center"/></w:tcPr>${body}</w:tc>`;
+  const table=(cols,rows)=>`<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${cols.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+  const L=D.logs.filter(l=>l.j===j.id),t=totals(L),mats={};
+  L.forEach(l=>l.m.forEach(m=>{const k=m.n.toLowerCase()+'|'+m.p;mats[k]=mats[k]||{n:m.n,q:0,p:m.p};mats[k].q+=m.q}));
+  const W=[4800,1200,1700,1900];
+  const row=(v,o={})=>'<w:tr>'+v.map((s,i)=>cell(W[i],P(R(s,o),i?'right':'left',0),o.fill,!o.fill)).join('')+'</w:tr>';
+  const sum=(a,b,big)=>`<w:tr>${cell(7700,P(R(a,{b:big,c:big?'D4AF37':'222222',s:big?28:21}),'right',0),big?'000000':'',false,3)}${cell(1900,P(R(b,{b:1,c:big?'D4AF37':'222222',s:big?28:21}),'right',0),big?'000000':'')}</w:tr>`;
+  const pic=`<w:r><w:drawing><wp:inline><wp:extent cx="900000" cy="900000"/><wp:docPr id="1" name="Logo"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="900000" cy="900000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  const head=table([1700,4300,3600],'<w:tr>'+cell(1700,P(pic,'left',0))+cell(4300,P(R(D.me,{b:1,s:30}))+memb().map(v=>P(R(v,{s:19}),'left',0)).join(''))+cell(3600,P(R('FACTURA',{b:1,c:'B8962E',s:48}),'right')+P(R('Fecha: '+fecha(j.done)),'right'))+'</w:tr>');
+  const body=head+P('','left',240,'000000')
+   +P(R('Cliente',{b:1,c:'1E8C55'}))+P(R(j.client||'________________________'))+P(R(j.type+': '+j.name),'left',300)
+   +table(W,row(['Concepto','Cantidad','Precio','Importe'],{b:1,c:'D4AF37',fill:'000000'})
+    +row(['Mano de obra',t.h+' h',eur(j.rate),eur(t.h*j.rate)])
+    +Object.values(mats).map(m=>row([m.n,String(m.q),eur(m.p),eur(m.q*m.p)])).join('')
+    +sum('Mano de obra',eur(t.h*j.rate))+sum('Materiales',eur(t.m))+sum('TOTAL (sin IVA)',eur(t.h*j.rate+t.m),1))
+   +P('','left',240)+(j.obs?P(R('Observaciones',{b:1}),'left',80)+j.obs.split('\n').map(v=>P(R(v),'left',40)).join(''):'')
+   +P('','left',480)+P(R('Gracias por su confianza.',{c:'1E8C55'}),'center');
+  const z=new JSZip(),ns='http://schemas.openxmlformats.org/';
+  z.file('[Content_Types].xml',`<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+  z.file('_rels/.rels',`<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="r1" Type="${ns}officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  z.file('word/_rels/document.xml.rels',`<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="img" Type="${ns}officeDocument/2006/relationships/image" Target="media/logo.png"/></Relationships>`);
+  z.file('word/media/logo.png',logo(),{base64:true});
+  z.file('word/document.xml',`<w:document xmlns:w="${ns}wordprocessingml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships" xmlns:wp="${ns}drawingml/2006/wordprocessingDrawing" xmlns:a="${ns}drawingml/2006/main" xmlns:pic="${ns}drawingml/2006/picture"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1153" w:bottom="1000" w:left="1153"/></w:sectPr></w:body></w:document>`);
+  await dl.save({filename:'factura-'+(j.name.replace(/[^\p{L}\p{N}]+/gu,'-')||'trabajo')+'.docx',data:await z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})});
+ }catch(e){out.innerHTML='<p class="mute">No se ha descargado. Vuelve a pulsar el botón o usa Copiar factura.</p>'}
+}
+function summary(){
+ const L=D.logs.filter(l=>!filter||l.j===filter||job(l.j).type===filter).sort((a,b)=>b.d.localeCompare(a.d)),t=totals(L);
+ const o=(v,n)=>`<option value="${v}" ${filter===v?'selected':''}>${esc(n)}</option>`;
+ return `<label for="fl">Ver</label><select id="fl">${o('','Todo')}${o('Trabajo','Solo trabajos')}${o('Obra','Solo obras')}${D.jobs.map(j=>o(j.id,j.name)).join('')}</select>
+ <div class="box"><div class="row"><span>Horas invertidas</span><b class="g">${t.h} h</b></div><div class="row"><span>Mano de obra</span><b>${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0))}</b></div><div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</div><div class="mute" style="text-align:right">Coste total sin IVA</div></div>
+ <h2>Materiales</h2>${t.mats.map(x=>`<div class="row"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')||'<div class="mute">Todavía no hay materiales.</div>'}
+ <h2>Registro de días</h2>${L.map(l=>entry(l)).join('')||'<div class="mute">Apunta horas en el calendario y saldrán aquí.</div>'}`;
+}
+function render(){
+ $('v').innerHTML=(saveOk?'':'<div class="box">Este navegador no está guardando los datos.</div>')+(invoice?invoiceView():tab==='cal'?calendar():tab==='jobs'?jobs():summary());
+ $('nav').innerHTML=[['cal','Calendario'],['jobs','Trabajos'],['sum','Resumen']].map(([k,n])=>`<button data-a="tab" data-id="${k}" class="${tab===k?'on':''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${{cal:'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',jobs:'M3 8h18v12H3zM9 8V4h6v4',sum:'M5 20v-7M12 20V4M19 20v-11'}[k]}"/></svg>${n}</button>`).join('');
+}
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-a]');if(!b)return;
+ const a=b.dataset.a,id=b.dataset.id,uid=Date.now().toString(36);
+ if(a==='mat'){$('mats').insertAdjacentHTML('beforeend',matRow());return}
+ if(a==='copy'){const x=invoiceText(job(invoice));const fb=()=>{$('out').innerHTML='<p class="mute">Mantén pulsado el texto para copiarlo.</p><textarea readonly></textarea>';$('out').querySelector('textarea').value=x};try{navigator.clipboard.writeText(x).then(()=>b.textContent='Factura copiada',fb)}catch(e){fb()}return}
+ if(a==='deljob'){if(armed==='job'+id){D.jobs=D.jobs.filter(j=>j.id!==id);D.logs=D.logs.filter(l=>l.j!==id);if(filter===id)filter='';editing=null;armed='';save()}else armed='job'+id}
+ if(a==='rm'){b.parentNode.remove();return}
+ if(a==='word'){word(job(invoice));return}
+ if(a==='editm'){editing=id;render();const f=document.querySelectorAll('.mn')[b.dataset.i];f.scrollIntoView({block:'center'});f.focus();return}
+ if(a==='delm'){const k=id+':'+b.dataset.i;if(armed===k){const l=D.logs.find(l=>l.id===id);l.m.splice(b.dataset.i,1);if(!l.h&&!l.m.length)D.logs=D.logs.filter(x=>x!==l);editing=null;armed='';save()}else armed=k}
+ if(a==='tab'){tab=id;invoice=editing=null}
+ if(a==='prev'||a==='next')month.setMonth(month.getMonth()+(a==='next'?1:-1));
+ if(a==='day'){day=id;editing=null}
+ if(a==='edit')editing=id;
+ if(a==='del'){if(armed===id){D.logs=D.logs.filter(l=>l.id!==id);editing=null;armed='';save()}else armed=id}
+ if(a==='saveLog'){
+  const h=num($('fh').value);
+  const m=[...document.querySelectorAll('.mat')].map(r=>({n:r.querySelector('.mn').value.trim(),q:num(r.querySelector('.mq').value||1),p:num(r.querySelector('.mp').value)})).filter(x=>x.n||x.p).map(x=>({...x,n:x.n||'Material'}));
+  if(!h&&!m.length){$('err').textContent='Escribe las horas o algún material.';return}
+  const l={id:editing||uid,d:day,j:$('fj').value,h,m},i=D.logs.findIndex(x=>x.id===l.id);
+  i<0?D.logs.push(l):D.logs[i]=l;editing=null;save();
+ }
+ if(a==='newJob'){
+  const name=$('jn').value.trim(),rate=num($('jr').value);
+  if(!name||!rate){$('err').textContent='Pon un nombre y un precio por hora.';return}
+  D.jobs.push({id:uid,name,type:$('jt').value,rate,done:''});save();
+ }
+ if(a==='invoice'){invoice=id;const j=job(id);j.done=j.done||key(new Date());save();scrollTo(0,0)}
+ if(a==='reopen'){job(invoice).done='';invoice=null;save()}
+ if(a==='back')invoice=null;
+ render();
+});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.id==='fl'){filter=t.value;render()}
+ if(t.id==='ob'){job(invoice).obs=t.value;save()}
+ if(t.id==='cl'){job(invoice).client=t.value;save()}
+ if(t.dataset.biz){D.biz[t.dataset.biz]=t.value;save();hd()}
+ if(t.id==='me'){D.me=t.value;save();hd()}
+ if(t.id==='ir'){job(invoice).rate=num(t.value);save();render()}
+});
+if(!D.me)D.me='Juan Albar Dasilba';
+D.biz=D.biz||{sub:'Reformas y electricidad'};
+hd();
+render();
+</script>
+</body>
+</html>
