@@ -85,24 +85,26 @@ const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}
 
 const matRow=x=>`<div class="mat"><input class="mn" placeholder="Material" value="${esc(x?.n)}"><input class="mq" inputmode="decimal" placeholder="Cant." value="${x?.q??''}"><input class="mp" inputmode="decimal" placeholder="€/ud" value="${x?.p??''}"><button data-a="rm" aria-label="Borrar material">✕</button></div>`;
 
+let act='';
 function calendar(){
+ const mine=l=>!act||l.j===act;
  const y=month.getFullYear(),m=month.getMonth();
  let c=['L','M','X','J','V','S','D'].map(d=>`<span>${d}</span>`).join('')+'<span></span>'.repeat((month.getDay()+6)%7);
  for(let i=1;i<=new Date(y,m+1,0).getDate();i++){
-  const k=key(new Date(y,m,i)),s=totals(D.logs.filter(l=>l.d===k)),h=s.h;
+  const k=key(new Date(y,m,i)),s=totals(D.logs.filter(l=>l.d===k&&mine(l))),h=s.h;
   c+=`<button data-a="day" data-id="${k}" class="${k===day?'sel':''} ${k===key(new Date())?'today':''}">${i}<small>${h?h+'h':s.mats.length?'€':''}</small></button>`;
  }
  const open=D.jobs.filter(j=>!j.done),e=D.logs.find(l=>l.id===editing);
- return `<div class="row"><button data-a="prev" aria-label="Mes anterior">‹</button><b>${month.toLocaleDateString('es-ES',{month:'long',year:'numeric'})}</b><button data-a="next" aria-label="Mes siguiente">›</button></div>
- <div class="stats">${(()=>{const M=D.logs.filter(l=>l.d.startsWith(key(month).slice(0,7))),t=totals(M);return `<div class="box"><span class="mute">Horas del mes</span><b>${t.h} h</b></div><div class="box"><span class="mute">Total del mes</span><b>${eur(M.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</b></div>`})()}</div>
+ return `<div class="box"><label for="act" style="margin-top:0">Trabajo u obra</label><select id="act"><option value="">Todos los trabajos</option>${D.jobs.map(j=>`<option value="${j.id}" ${act===j.id?'selected':''}>${esc(j.name)}${j.done?' (finalizado)':''}</option>`).join('')}</select></div><div class="row"><button data-a="prev" aria-label="Mes anterior">‹</button><b>${month.toLocaleDateString('es-ES',{month:'long',year:'numeric'})}</b><button data-a="next" aria-label="Mes siguiente">›</button></div>
+ <div class="stats">${(()=>{const M=D.logs.filter(l=>l.d.startsWith(key(month).slice(0,7))&&mine(l)),t=totals(M);return `<div class="box"><span class="mute">Horas del mes</span><b>${t.h} h</b></div><div class="box"><span class="mute">Total del mes</span><b>${eur(M.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</b></div>`})()}</div>
  <div class="grid" style="margin-top:8px">${c}</div>
- <h2 id="dh">${fecha(day)}</h2>${D.logs.filter(l=>l.d===day).map(l=>entry(l,1)).join('')}
- ${open.length?`<div class="box"><b>${e?'Editar registro':'Apuntar horas'}</b>
- <label for="fj">Trabajo u obra</label><select id="fj"><option value="">— Elige trabajo u obra —</option>${open.map(j=>`<option value="${j.id}" ${e?.j===j.id?'selected':''}>${esc(j.name)}</option>`).join('')}</select>
+ <h2 id="dh">${fecha(day)}</h2>${D.logs.filter(l=>l.d===day&&mine(l)).map(l=>entry(l,1)).join('')}
+ ${open.some(j=>j.id===(e?.j||act))?`<div class="box"><b>${e?'Editar registro':'Apuntar horas'}</b>
+ <div class="g" style="font-size:20px;margin-top:6px">${esc(job(e?.j||act).name)}</div><input type="hidden" id="fj" value="${e?.j||act}">
  <label for="fh">Horas trabajadas</label><input id="fh" inputmode="decimal" value="${e?.h??''}">
  <label>Materiales, cantidad y precio por unidad</label><div id="mats">${(e?.m.length?e.m:[null]).map(matRow).join('')}</div>
  <button data-a="mat">Añadir material</button> <button class="go" data-a="saveLog">Guardar día</button><div id="err" class="mute"></div></div>`
- :'<div class="box">Para apuntar horas, primero crea un trabajo u obra en la pestaña Trabajos.</div>'}`;
+ :`<div class="box">${!open.length?'Para apuntar horas, primero crea un trabajo u obra en la pestaña Trabajos.':act?'Este trabajo está finalizado. Reábrelo desde su factura para apuntar horas.':'Elige arriba el trabajo u obra para apuntar horas.'}</div>`}`;
 }
 function jobs(){
  return `<div class="box"><b>Membrete de la app y la factura</b><label for="me">Nombre o empresa</label><input id="me" value="${esc(D.me)}">${[['sub','Actividad'],['nif','NIF / DNI'],['dir','Dirección'],['tel','Teléfono'],['mail','Correo']].map(([k,n])=>`<label for="b${k}">${n}</label><input id="b${k}" data-biz="${k}" value="${esc(D.biz[k])}">`).join('')}</div><div class="box"><b>Nuevo trabajo u obra</b>
@@ -187,7 +189,7 @@ document.addEventListener('click',ev=>{
  const a=b.dataset.a,id=b.dataset.id,uid=Date.now().toString(36);
  if(a==='mat'){$('mats').insertAdjacentHTML('beforeend',matRow());return}
  if(a==='copy'){const x=invoiceText(job(invoice));const fb=()=>{$('out').innerHTML='<p class="mute">Mantén pulsado el texto para copiarlo.</p><textarea readonly></textarea>';$('out').querySelector('textarea').value=x};try{navigator.clipboard.writeText(x).then(()=>b.textContent='Factura copiada',fb)}catch(e){fb()}return}
- if(a==='deljob'){if(armed==='job'+id){D.jobs=D.jobs.filter(j=>j.id!==id);D.logs=D.logs.filter(l=>l.j!==id);if(filter===id)filter='';editing=null;armed='';save()}else armed='job'+id}
+ if(a==='deljob'){if(armed==='job'+id){D.jobs=D.jobs.filter(j=>j.id!==id);D.logs=D.logs.filter(l=>l.j!==id);if(filter===id)filter='';if(act===id)act='';editing=null;armed='';save()}else armed='job'+id}
  if(a==='edit'){editing=id;render();$('fj').closest('.box').scrollIntoView();return}
  if(a==='wa'){const j=job(invoice);let n=String(j.phone||'').replace(/\D/g,'').replace(/^00/,'');if(n.length===9)n='34'+n;if(n.length<10){ev.preventDefault();$('out').innerHTML='<p class="mute">Escribe el teléfono del cliente.</p>';return}b.href='https://wa.me/'+n+'?text='+encodeURIComponent(invoiceText(j));return}
  if(a==='rm'){b.parentNode.remove();return}
@@ -222,6 +224,7 @@ document.addEventListener('change',e=>{
  if(t.id==='fl'){filter=t.value;render()}
  if(t.id==='ob'){job(invoice).obs=t.value;save()}
  if(t.id==='ct'){job(invoice).phone=t.value;save()}
+ if(t.id==='act'){act=t.value;editing=null;render()}
  if(t.id==='cl'){job(invoice).client=t.value;save()}
  if(t.dataset.biz){D.biz[t.dataset.biz]=t.value;save();hd()}
  if(t.id==='me'){D.me=t.value;save();hd()}
