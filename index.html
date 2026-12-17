@@ -101,7 +101,7 @@ function calendar(){
  <h2 id="dh">${fecha(day)}</h2>${D.logs.filter(l=>l.d===day&&mine(l)).map(l=>entry(l,1)).join('')}
  ${open.some(j=>j.id===(e?.j||act))?`<div class="box"><b>${e?'Editar registro':'Apuntar horas'}</b>
  <div class="g" style="font-size:20px;margin-top:6px">${esc(job(e?.j||act).name)}</div><input type="hidden" id="fj" value="${e?.j||act}">
- <label for="fh">Horas trabajadas</label><input id="fh" inputmode="decimal" value="${e?.h??''}">
+ <label for="fh">Horas trabajadas</label><input id="fh" inputmode="decimal" placeholder="Ej.: 4,5" value="${e?.h??''}">
  <label>Materiales, cantidad y precio por unidad</label><div id="mats">${(e?.m.length?e.m:[null]).map(matRow).join('')}</div>
  <button data-a="mat">Añadir material</button> <button class="go" data-a="saveLog">Guardar día</button><div id="err" class="mute"></div></div>`
  :`<div class="box">${!open.length?'Para apuntar horas, primero crea un trabajo u obra en la pestaña Trabajos.':act?'Este trabajo está finalizado. Reábrelo desde su factura para apuntar horas.':'Elige arriba el trabajo u obra para apuntar horas.'}</div>`}`;
@@ -112,7 +112,7 @@ function jobs(){
  <label for="jt">Tipo</label><select id="jt"><option>Trabajo</option><option>Obra</option></select>
  <label for="jr">Precio por hora (€)</label><input id="jr" inputmode="decimal">
  <p><button class="go" data-a="newJob">Crear</button></p><div id="err" class="mute"></div></div>
- ${D.jobs.map(j=>{const t=totals(D.logs.filter(l=>l.j===j.id));return `<div class="box"><div class="row"><b>${esc(j.name)}</b><span class="${j.done?'mute':'g'}">${j.done?'Finalizado':'Abierto'}</span></div><div class="mute">${j.type}, ${t.h} h a ${eur(j.rate)}<br>Materiales: ${eur(t.m)}<br><b>Total: ${eur(t.h*j.rate+t.m)}</b></div><p><button class="gold" data-a="invoice" data-id="${j.id}">${j.done?'Ver factura':'Finalizar y facturar'}</button> <button data-a="deljob" data-id="${j.id}">${armed==='job'+j.id?'Pulsa otra vez: se borra todo':'Eliminar'}</button></p></div>`}).join('')}`;
+ ${D.jobs.map(j=>{const t=totals(D.logs.filter(l=>l.j===j.id));return `<div class="box"><div class="row"><b>${esc(j.name)}</b><span class="${j.done?'mute':'g'}">${j.done?'Finalizado':'Abierto'}</span></div><div class="mute">${j.type}, ${t.h} h a ${eur(j.rate)}<br>Materiales: ${eur(t.m)}<br><b>Total: ${eur(t.h*j.rate+t.m)}</b></div><p><button class="go" data-a="open" data-id="${j.id}">Abrir</button> <button class="gold" data-a="invoice" data-id="${j.id}">${j.done?'Ver factura':'Finalizar y facturar'}</button> <button data-a="deljob" data-id="${j.id}">${armed==='job'+j.id?'Pulsa otra vez: se borra todo':'Eliminar'}</button></p></div>`}).join('')}`;
 }
 function invoiceText(j){
  const L=D.logs.filter(l=>l.j===j.id),t=totals(L);
@@ -192,6 +192,7 @@ document.addEventListener('click',ev=>{
  if(a==='deljob'){if(armed==='job'+id){D.jobs=D.jobs.filter(j=>j.id!==id);D.logs=D.logs.filter(l=>l.j!==id);if(filter===id)filter='';if(act===id)act='';editing=null;armed='';save()}else armed='job'+id}
  if(a==='edit'){editing=id;render();$('fj').closest('.box').scrollIntoView();return}
  if(a==='wa'){const j=job(invoice);let n=String(j.phone||'').replace(/\D/g,'').replace(/^00/,'');if(n.length===9)n='34'+n;if(n.length<10){ev.preventDefault();$('out').innerHTML='<p class="mute">Escribe el teléfono del cliente.</p>';return}b.href='https://wa.me/'+n+'?text='+encodeURIComponent(invoiceText(j));return}
+ if(a==='open'){act=id;tab='cal';editing=null;armed='';render();scrollTo(0,0);return}
  if(a==='rm'){b.parentNode.remove();return}
  if(a==='word'){word(job(invoice));return}
  if(a==='editm'){editing=id;render();const f=document.querySelectorAll('.mn')[b.dataset.i];f.scrollIntoView({block:'center'});f.focus();return}
