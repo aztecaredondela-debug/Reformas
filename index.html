@@ -81,7 +81,7 @@ function totals(logs){
  logs.forEach(l=>{h+=l.h;l.m.forEach(x=>{m+=x.q*x.p;const k=x.n.toLowerCase();mats[k]=mats[k]||{n:x.n,q:0,t:0};mats[k].q+=x.q;mats[k].t+=x.q*x.p})});
  return{h,m,mats:Object.values(mats)};
 }
-const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}</b><span class="g">${l.h} h</span></div><div class="mute">${fecha(l.d)}</div>${l.m.map((x,i)=>`<div class="row" style="margin-top:6px"><span class="grow mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</span>${del&&!job(l.j).done?`<button data-a="editm" data-id="${l.id}" data-i="${i}">Editar</button><button data-a="delm" data-id="${l.id}" data-i="${i}">${armed===l.id+':'+i?'¿Seguro?':'Borrar'}</button>`:''}</div>`).join('')}${del&&job(l.j).done?'<div class="mute">Para corregir, reabre el trabajo desde su factura.</div>':''}</div>`;
+const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}</b><span class="g">${l.h} h</span></div><div class="mute">${fecha(l.d)}</div>${l.m.map((x,i)=>`<div class="row" style="margin-top:6px"><span class="grow mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</span>${del&&!job(l.j).done?`<button data-a="editm" data-id="${l.id}" data-i="${i}">Editar</button><button data-a="delm" data-id="${l.id}" data-i="${i}">${armed===l.id+':'+i?'¿Seguro?':'Borrar'}</button>`:''}</div>`).join('')}${del&&!job(l.j).done?`<div class="row" style="margin-top:10px"><button class="grow" data-a="edit" data-id="${l.id}">Editar registro</button><button class="grow" data-a="del" data-id="${l.id}">${armed===l.id?'Pulsa otra vez':'Borrar registro'}</button></div>`:''}${del&&job(l.j).done?'<div class="mute">Para corregir, reabre el trabajo desde su factura.</div>':''}</div>`;
 
 const matRow=x=>`<div class="mat"><input class="mn" placeholder="Material" value="${esc(x?.n)}"><input class="mq" inputmode="decimal" placeholder="Cant." value="${x?.q??''}"><input class="mp" inputmode="decimal" placeholder="€/ud" value="${x?.p??''}"><button data-a="rm" aria-label="Borrar material">✕</button></div>`;
 
@@ -122,11 +122,12 @@ function invoiceView(){
  <label for="me">Nombre del membrete</label><input id="me" value="${esc(D.me)}">
  <label for="ir">Precio por hora (€)</label><input id="ir" inputmode="decimal" value="${j.rate}">
  <label for="cl">Cliente (nombre y dirección)</label><input id="cl" value="${esc(j.client)}">
+ <label for="ct">Teléfono del cliente (WhatsApp)</label><input id="ct" type="tel" inputmode="tel" value="${esc(j.phone)}">
  <label for="ob">Observaciones (trabajo realizado)</label><textarea id="ob" style="height:120px;font-size:16px">${esc(j.obs)}</textarea>
  <div class="box"><div class="row"><span>Mano de obra, ${t.h} h</span><b>${eur(t.h*j.rate)}</b></div>
  ${t.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}
  <div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(t.h*j.rate+t.m)}</div><div class="mute" style="text-align:right">Sin IVA</div></div>
- <button class="gold" data-a="word">Descargar en Word</button> <button class="go" data-a="copy">Copiar factura</button> <button data-a="reopen">Reabrir trabajo</button><div id="out"></div>`;
+ <button class="gold" data-a="word">Descargar en Word</button> <button class="go" data-a="copy">Copiar factura</button> <button data-a="reopen">Reabrir trabajo</button><div id="out"></div><p class="mute">Revisa la factura antes de enviarla.</p><a data-a="wa" href="#" target="_blank" rel="noopener" class="go" style="display:block;text-align:center;padding:14px;border-radius:12px;color:#000;text-decoration:none">Enviar por WhatsApp</a>`;
 }
 function hd(){$('bn').textContent=D.me;$('bs').textContent=D.biz.sub||''}
 const memb=()=>{const b=D.biz;return[b.sub,b.nif&&'NIF: '+b.nif,b.dir,b.tel&&'Tel. '+b.tel,b.mail].filter(Boolean)};
@@ -175,8 +176,7 @@ function summary(){
  const o=(v,n)=>`<option value="${v}" ${filter===v?'selected':''}>${esc(n)}</option>`;
  return `<label for="fl">Ver</label><select id="fl">${o('','Todo')}${o('Trabajo','Solo trabajos')}${o('Obra','Solo obras')}${D.jobs.map(j=>o(j.id,j.name)).join('')}</select>
  <div class="box"><div class="row"><span>Horas invertidas</span><b class="g">${t.h} h</b></div><div class="row"><span>Mano de obra</span><b>${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0))}</b></div><div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</div><div class="mute" style="text-align:right">Coste total sin IVA</div></div>
- <h2>Materiales</h2>${t.mats.map(x=>`<div class="row"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')||'<div class="mute">Todavía no hay materiales.</div>'}
- <h2>Registro de días</h2>${L.map(l=>entry(l)).join('')||'<div class="mute">Apunta horas en el calendario y saldrán aquí.</div>'}`;
+ <h2>Desglose por trabajo</h2>${D.jobs.map(j=>{const M=L.filter(l=>l.j===j.id);if(!M.length)return'';const s=totals(M);return `<details class="box"><summary><b>${esc(j.name)}</b><br><span class="mute">${j.type}, ${s.h} h, ${eur(s.h*j.rate+s.m)}</span></summary><div class="row"><span>Mano de obra (${s.h} h × ${eur(j.rate)})</span><b>${eur(s.h*j.rate)}</b></div><div class="row"><span>Materiales</span><b>${eur(s.m)}</b></div>${s.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}<h2>Día a día</h2>${M.map(l=>`<div class="row"><span>${fecha(l.d)}</span><span class="g">${l.h} h</span></div>${l.m.map(x=>`<div class="mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</div>`).join('')}`).join('')}</details>`}).join('')||'<div class="mute">Apunta horas en el calendario y saldrán aquí.</div>'}`;
 }
 function render(){
  $('v').innerHTML=(saveOk?'':'<div class="box">Este navegador no está guardando los datos.</div>')+(invoice?invoiceView():tab==='cal'?calendar():tab==='jobs'?jobs():summary());
@@ -188,6 +188,8 @@ document.addEventListener('click',ev=>{
  if(a==='mat'){$('mats').insertAdjacentHTML('beforeend',matRow());return}
  if(a==='copy'){const x=invoiceText(job(invoice));const fb=()=>{$('out').innerHTML='<p class="mute">Mantén pulsado el texto para copiarlo.</p><textarea readonly></textarea>';$('out').querySelector('textarea').value=x};try{navigator.clipboard.writeText(x).then(()=>b.textContent='Factura copiada',fb)}catch(e){fb()}return}
  if(a==='deljob'){if(armed==='job'+id){D.jobs=D.jobs.filter(j=>j.id!==id);D.logs=D.logs.filter(l=>l.j!==id);if(filter===id)filter='';editing=null;armed='';save()}else armed='job'+id}
+ if(a==='edit'){editing=id;render();$('fj').closest('.box').scrollIntoView();return}
+ if(a==='wa'){const j=job(invoice);let n=String(j.phone||'').replace(/\D/g,'').replace(/^00/,'');if(n.length===9)n='34'+n;if(n.length<10){ev.preventDefault();$('out').innerHTML='<p class="mute">Escribe el teléfono del cliente.</p>';return}b.href='https://wa.me/'+n+'?text='+encodeURIComponent(invoiceText(j));return}
  if(a==='rm'){b.parentNode.remove();return}
  if(a==='word'){word(job(invoice));return}
  if(a==='editm'){editing=id;render();const f=document.querySelectorAll('.mn')[b.dataset.i];f.scrollIntoView({block:'center'});f.focus();return}
@@ -218,6 +220,7 @@ document.addEventListener('change',e=>{
  const t=e.target;
  if(t.id==='fl'){filter=t.value;render()}
  if(t.id==='ob'){job(invoice).obs=t.value;save()}
+ if(t.id==='ct'){job(invoice).phone=t.value;save()}
  if(t.id==='cl'){job(invoice).client=t.value;save()}
  if(t.dataset.biz){D.biz[t.dataset.biz]=t.value;save();hd()}
  if(t.id==='me'){D.me=t.value;save();hd()}
