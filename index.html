@@ -4,9 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Reformas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-title" content="Reformas">
 <meta name="claude:search" content="Agenda de reformas y electricidad. Se apuntan horas y materiales en un calendario por trabajo u obra, se ven resúmenes y se genera el total de la factura sin IVA. Diseño negro, dorado y verde para móvil.">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="jszip.min.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#000;--card:#14130f;--line:#3a3322;--gold:#d4af37;--green:#2fbf71;--text:#f5f0e1;--mute:#a59d88;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 *{box-sizing:inherit}html{background:var(--bg);scroll-padding-top:env(safe-area-inset-top,0)}
@@ -51,7 +55,7 @@ main{padding-bottom:110px}
 <body>
 <main>
 <header>
-<svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="Reformas y electricidad"><path d="M6 30 32 8l26 22M13 27v29h38V27" fill="none" stroke="#d4af37" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M36 22 22 42h10l-4 12 15-21H33z" fill="#2fbf71"/></svg>
+<svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="Reformas y electricidad"><path d="M4 30 32 7l28 23M11 27v30h42V27" fill="none" stroke="#d4af37" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 42 15 35 20 31h9v-2h5v12h-5v-2h-3l1 15h-7l1-15-4-1z" fill="#d4af37"/><path d="M41 29 33 43h6l-3 12 14-17h-7l4-9z" fill="#2fbf71"/></svg>
 <div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div></div>
 </header>
 <div id="v"></div>
@@ -129,7 +133,7 @@ const memb=()=>{const b=D.biz;return[b.sub,b.nif&&'NIF: '+b.nif,b.dir,b.tel&&'Te
 function logo(){
  const c=document.createElement('canvas');c.width=c.height=256;
  const g=c.getContext('2d');g.scale(4,4);g.lineWidth=4;g.lineJoin=g.lineCap='round';g.strokeStyle='#000';
- g.stroke(new Path2D('M6 30 32 8l26 22M13 27v29h38V27'));g.fillStyle='#000';g.fill(new Path2D('M36 22 22 42h10l-4 12 15-21H33z'));
+ g.stroke(new Path2D('M4 30 32 7l28 23M11 27v30h42V27'));g.fillStyle='#000';g.fill(new Path2D('M12 42 15 35 20 31h9v-2h5v12h-5v-2h-3l1 15h-7l1-15-4-1z'));g.fill(new Path2D('M41 29 33 43h6l-3 12 14-17h-7l4-9z'));
  return c.toDataURL('image/png').split(',')[1];
 }
 async function word(j){
@@ -223,6 +227,7 @@ if(!D.me)D.me='Juan Albar Dasilba';
 D.biz=D.biz||{sub:'Reformas y electricidad'};
 hd();
 render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
