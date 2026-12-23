@@ -50,6 +50,9 @@ nav .on{background:linear-gradient(#f3d768,#c49a26);color:#000;font-weight:700}
 main{padding-bottom:110px}
 .grid button.sel,.grid button.sel:has(small){background:#f3d768!important;border:3px solid #fff!important;color:#000;font-weight:800;box-shadow:0 0 14px #f3d768}
 .grid button.sel small{color:#000}
+#pf{display:none}
+@media print{main,nav{display:none!important}#pf{display:block}html,body{background:#fff!important;background-image:none!important;color:#000!important;padding:0}@page{margin:14mm}}
+#pf{font:14px Helvetica,Arial,sans-serif;color:#000}#pf table{width:100%;border-collapse:collapse;margin:14px 0}#pf th{text-align:left;border-bottom:2px solid #000;padding:6px}#pf td{border-bottom:1px solid #000;padding:6px}#pf .r{text-align:right}#pf .t td{border-bottom:2px solid #000;font-weight:700;font-size:16px}#pf h1{all:unset;display:block;font-size:30px;font-weight:700;text-align:right}
 </style>
 </head>
 <body>
@@ -60,6 +63,7 @@ main{padding-bottom:110px}
 </header>
 <div id="v"></div>
 </main>
+<div id="pf"></div>
 <nav id="nav"></nav>
 <script>
 const $=id=>document.getElementById(id);
@@ -129,7 +133,7 @@ function invoiceView(){
  <div class="box"><div class="row"><span>Mano de obra, ${t.h} h</span><b>${eur(t.h*j.rate)}</b></div>
  ${t.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}
  <div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(t.h*j.rate+t.m)}</div><div class="mute" style="text-align:right">Sin IVA</div></div>
- <button class="gold" data-a="word">Descargar en Word</button> <button class="go" data-a="copy">Copiar factura</button> <button data-a="reopen">Reabrir trabajo</button><div id="out"></div><p class="mute">Revisa la factura antes de enviarla.</p><a data-a="wa" href="#" target="_blank" rel="noopener" class="go" style="display:block;text-align:center;padding:14px;border-radius:12px;color:#000;text-decoration:none">Enviar por WhatsApp</a>`;
+ <button class="gold" data-a="print">Imprimir</button> <button data-a="word">Descargar en Word</button> <button class="go" data-a="copy">Copiar factura</button> <button data-a="reopen">Reabrir trabajo</button><div id="out"></div><p class="mute">Revisa la factura antes de enviarla.</p><a data-a="wa" href="#" target="_blank" rel="noopener" class="go" style="display:block;text-align:center;padding:14px;border-radius:12px;color:#000;text-decoration:none">Enviar por WhatsApp</a>`;
 }
 function hd(){$('bn').textContent=D.me;$('bs').textContent=D.biz.sub||''}
 const memb=()=>{const b=D.biz;return[b.sub,b.nif&&'NIF: '+b.nif,b.dir,b.tel&&'Tel. '+b.tel,b.mail].filter(Boolean)};
@@ -173,6 +177,15 @@ async function word(j){
   await dl.save({filename:'factura-'+(j.name.replace(/[^\p{L}\p{N}]+/gu,'-')||'trabajo')+'.docx',data:await z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})});
  }catch(e){out.innerHTML='<p class="mute">No se ha descargado. Vuelve a pulsar el botón o usa Copiar factura.</p>'}
 }
+function printHTML(j){
+ const L=D.logs.filter(l=>l.j===j.id),t=totals(L),mats={};
+ L.forEach(l=>l.m.forEach(m=>{const k=m.n.toLowerCase()+'|'+m.p;mats[k]=mats[k]||{n:m.n,q:0,p:m.p};mats[k].q+=m.q}));
+ const tr=(a,b,c,d,cl)=>`<tr${cl?` class="${cl}"`:''}><td>${a}</td><td class="r">${b}</td><td class="r">${c}</td><td class="r">${d}</td></tr>`;
+ return `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #000;padding-bottom:12px"><div style="display:flex;gap:14px;align-items:center"><svg width="70" height="70" viewBox="0 0 64 64"><path d="M4 30 32 7l28 23M11 27v30h42V27" fill="none" stroke="#000" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 42 15 35 20 31h9v-2h5v12h-5v-2h-3l1 15h-7l1-15-4-1zM41 29 33 43h6l-3 12 14-17h-7l4-9z" fill="#000"/></svg><div><b style="font-size:20px">${esc(D.me)}</b>${memb().map(v=>`<div>${esc(v)}</div>`).join('')}</div></div><div><h1>FACTURA</h1><div style="text-align:right">Fecha: ${fecha(j.done)}</div></div></div>
+ <p><b>Cliente</b><br>${esc(j.client||'________________________')}</p><p>${j.type}: ${esc(j.name)}</p>
+ <table><tr><th>Concepto</th><th class="r">Cantidad</th><th class="r">Precio</th><th class="r">Importe</th></tr>${tr('Mano de obra',t.h+' h',eur(j.rate),eur(t.h*j.rate))}${Object.values(mats).map(m=>tr(esc(m.n),m.q,eur(m.p),eur(m.q*m.p))).join('')}${tr('Mano de obra','','',eur(t.h*j.rate))}${tr('Materiales','','',eur(t.m))}${tr('TOTAL (sin IVA)','','',eur(t.h*j.rate+t.m),'t')}</table>
+ ${j.obs?`<p><b>Observaciones</b></p>${esc(j.obs).replace(/\n/g,'<br>')}`:''}<p style="text-align:center;margin-top:40px">Gracias por su confianza.</p>`;
+}
 function summary(){
  const L=D.logs.filter(l=>!filter||l.j===filter||job(l.j).type===filter).sort((a,b)=>b.d.localeCompare(a.d)),t=totals(L);
  const o=(v,n)=>`<option value="${v}" ${filter===v?'selected':''}>${esc(n)}</option>`;
@@ -193,6 +206,7 @@ document.addEventListener('click',ev=>{
  if(a==='edit'){editing=id;render();$('fj').closest('.box').scrollIntoView();return}
  if(a==='wa'){const j=job(invoice);let n=String(j.phone||'').replace(/\D/g,'').replace(/^00/,'');if(n.length===9)n='34'+n;if(n.length<10){ev.preventDefault();$('out').innerHTML='<p class="mute">Escribe el teléfono del cliente.</p>';return}b.href='https://wa.me/'+n+'?text='+encodeURIComponent(invoiceText(j));return}
  if(a==='open'){act=id;tab='cal';editing=null;armed='';render();scrollTo(0,0);return}
+ if(a==='print'){$('pf').innerHTML=printHTML(job(invoice));setTimeout(()=>window.print(),100);return}
  if(a==='rm'){b.parentNode.remove();return}
  if(a==='word'){word(job(invoice));return}
  if(a==='editm'){editing=id;render();const f=document.querySelectorAll('.mn')[b.dataset.i];f.scrollIntoView({block:'center'});f.focus();return}
