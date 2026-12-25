@@ -89,7 +89,7 @@ const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}
 
 const matRow=x=>`<div class="mat"><input class="mn" placeholder="Material" value="${esc(x?.n)}"><input class="mq" inputmode="decimal" placeholder="Cant." value="${x?.q??''}"><input class="mp" inputmode="decimal" placeholder="€/ud" value="${x?.p??''}"><button data-a="rm" aria-label="Borrar material">✕</button></div>`;
 
-let act='';
+let act='',yr=String(new Date().getFullYear());
 function calendar(){
  const mine=l=>!act||l.j===act;
  const y=month.getFullYear(),m=month.getMonth();
@@ -187,15 +187,21 @@ function printHTML(j){
  ${j.obs?`<p><b>Observaciones</b></p>${esc(j.obs).replace(/\n/g,'<br>')}`:''}<p style="text-align:center;margin-top:40px">Gracias por su confianza.</p>`;
 }
 function summary(){
- const L=D.logs.filter(l=>!filter||l.j===filter||job(l.j).type===filter).sort((a,b)=>b.d.localeCompare(a.d)),t=totals(L);
+ const L=D.logs.filter(l=>(!yr||l.d.startsWith(yr))&&(!filter||l.j===filter||job(l.j).type===filter)).sort((a,b)=>b.d.localeCompare(a.d)),t=totals(L);
+ const yrs=[...new Set([...D.logs.map(l=>l.d.slice(0,4)),String(new Date().getFullYear())])].sort().reverse();
+ const sm=A=>A.reduce((a,l)=>a+l.h*job(l.j).rate,0)+totals(A).m,mo={};
+ L.forEach(l=>(mo[l.d.slice(0,7)]=mo[l.d.slice(0,7)]||[]).push(l));
+ const fac=L.filter(l=>job(l.j).done),pen=L.filter(l=>!job(l.j).done);
  const o=(v,n)=>`<option value="${v}" ${filter===v?'selected':''}>${esc(n)}</option>`;
- return `<label for="fl">Ver</label><select id="fl">${o('','Todo')}${o('Trabajo','Solo trabajos')}${o('Obra','Solo obras')}${D.jobs.map(j=>o(j.id,j.name)).join('')}</select>
+ return `<div class="row" style="gap:10px;align-items:flex-end"><div class="grow"><label for="yr">Año</label><select id="yr"><option value="" ${yr?'':'selected'}>Todos</option>${yrs.map(y=>`<option ${yr===y?'selected':''}>${y}</option>`).join('')}</select></div><div class="grow"><label for="fl">Ver</label><select id="fl">${o('','Todo')}${o('Trabajo','Solo trabajos')}${o('Obra','Solo obras')}${D.jobs.map(j=>o(j.id,j.name)).join('')}</select></div></div>
  <div class="box"><div class="row"><span>Horas invertidas</span><b class="g">${t.h} h</b></div><div class="row"><span>Mano de obra</span><b>${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0))}</b></div><div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</div><div class="mute" style="text-align:right">Coste total sin IVA</div></div>
+ <div class="stats"><div class="box"><span class="mute">Facturado</span><b>${eur(sm(fac))}</b></div><div class="box"><span class="mute">Pendiente de facturar</span><b>${eur(sm(pen))}</b></div></div>
+ <h2>Por meses</h2><div class="box">${Object.keys(mo).sort().reverse().map(k=>{const A=mo[k],t2=totals(A);return `<div class="row"><span>${new Date(k+'-01T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'})}<br><span class="mute">${t2.h} h, materiales ${eur(t2.m)}</span></span><b>${eur(sm(A))}</b></div>`}).join('<hr style="border:0;border-top:1px solid var(--line)">')||'<div class="mute">Sin movimientos en este periodo.</div>'}</div>
  <h2>Desglose por trabajo</h2>${D.jobs.map(j=>{const M=L.filter(l=>l.j===j.id);if(!M.length)return'';const s=totals(M);return `<details class="box"><summary><b>${esc(j.name)}</b><br><span class="mute">${j.type}, ${s.h} h, ${eur(s.h*j.rate+s.m)}</span></summary><div class="row"><span>Mano de obra (${s.h} h × ${eur(j.rate)})</span><b>${eur(s.h*j.rate)}</b></div><div class="row"><span>Materiales</span><b>${eur(s.m)}</b></div>${s.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}<h2>Día a día</h2>${M.map(l=>`<div class="row"><span>${fecha(l.d)}</span><span class="g">${l.h} h</span></div>${l.m.map(x=>`<div class="mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</div>`).join('')}`).join('')}</details>`}).join('')||'<div class="mute">Apunta horas en el calendario y saldrán aquí.</div>'}`;
 }
 function render(){
  $('v').innerHTML=(saveOk?'':'<div class="box">Este navegador no está guardando los datos.</div>')+(invoice?invoiceView():tab==='cal'?calendar():tab==='jobs'?jobs():summary());
- $('nav').innerHTML=[['cal','Calendario'],['jobs','Trabajos'],['sum','Resumen']].map(([k,n])=>`<button data-a="tab" data-id="${k}" class="${tab===k?'on':''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${{cal:'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',jobs:'M3 8h18v12H3zM9 8V4h6v4',sum:'M5 20v-7M12 20V4M19 20v-11'}[k]}"/></svg>${n}</button>`).join('');
+ $('nav').innerHTML=[['cal','Calendario'],['jobs','Trabajos'],['sum','Contabilidad']].map(([k,n])=>`<button data-a="tab" data-id="${k}" class="${tab===k?'on':''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${{cal:'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',jobs:'M3 8h18v12H3zM9 8V4h6v4',sum:'M5 20v-7M12 20V4M19 20v-11'}[k]}"/></svg>${n}</button>`).join('');
 }
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-a]');if(!b)return;
@@ -236,6 +242,7 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.id==='yr'){yr=t.value;render()}
  if(t.id==='fl'){filter=t.value;render()}
  if(t.id==='ob'){job(invoice).obs=t.value;save()}
  if(t.id==='ct'){job(invoice).phone=t.value;save()}
