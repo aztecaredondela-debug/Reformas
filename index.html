@@ -110,7 +110,8 @@ body.voz-abierta #vozFab{display:none}
   • Trabajos: «Crea trabajo cocina», «Tengo una obra nueva», «Empiezo en casa de Juan»<br>
   • Presupuestos: «Haz un presupuesto para el baño», «¿Cuánto costaría la cocina?», «Presupuesto cocina»<br>
   • Cobros: «Anticipo de cien euros», «Me han dado doscientos», «Señal de cincuenta», «Cocina saldada»<br>
-  • Consultas: «¿Cuánto me deben?», «¿Qué tengo pendiente?», «¿Cómo va el baño?», «Resumen del mes»<br>
+  • Pregúntame por lo tuyo: «¿Tengo algún trabajo?», «Dime qué trabajos tengo», «¿Qué presupuestos tengo?», «¿Quién me debe?», «¿Qué trabajos están sin cobrar?», «¿Cuántas horas llevo esta semana?», «¿Qué apunté ayer?», «¿Cuándo trabajé en cocina?», «¿Cuánto vale cocina?», «¿Qué materiales tengo guardados?», «¿A cuánto tengo el cemento?», «¿Cuál es mi tarifa?», «¿Cómo va el baño?», «Resumen del mes»<br>
+  • Y si cambias de tema en mitad de una pregunta, te sigo: lo pendiente se abandona sin guardar nada y atendemos lo nuevo<br>
   • «Anota en cocina» · «Apunta la jornada» · «Apunta lo de siempre» · «¿Qué has aprendido de mí?» · «Olvida lo aprendido»<br>
   • «Abre presupuestos» · «Llévame a contabilidad» · «Ayuda»<br>
   • «Entra en ese trabajo» · «Abre cocina» · «Abre lo de Juan» — te dejo dentro de ese trabajo<br>
@@ -684,7 +685,8 @@ function vzQuitarMuletillas(norm){
  let n=' '+norm+' ';
  if(norm.trim()!=='gracias')n=n.replace(/\s(por favor|a ver|oye|mira|eh|bueno|pues|venga|entonces|perdona|disculpa|gracias)\s/g,' ');
  else n=n.replace(/\s(por favor|a ver|oye|mira|eh|bueno|pues|venga|entonces|perdona|disculpa)\s/g,' ');
- n=n.replace(/^\s*(quiero que|puedes|podrias|me puedes|me podrias|a ver si puedes|quiero|me gustaria)\s+/,' ');
+ n=n.replace(/^\s*(quiero que|a ver si puedes|quiero|me gustaria)\s+/,' ');
+ n=n.replace(/^\s*(puedes|podrias|me puedes|me podrias)\s+(?=(apuntar|anotar|crear|hacer|anadir|poner|meter|registrar|grabar|sumar|finalizar|convertir)\b)/,' '); /* «puedes cantar» sigue siendo pregunta */
  while(/^\s*(si|vale|claro|venga|bueno|pues|oye|mira)\s+\S/.test(n))n=n.replace(/^\s*(si|vale|claro|venga|bueno|pues|oye|mira)\s+/,' ');
  const verbos={apuntame:'apunta',anotame:'anota',ponme:'pon',meteme:'mete',grabame:'graba',apuntare:'apunta',anotare:'anota',apuntar:'apunta',anotar:'anota',registrar:'registra',grabar:'graba',sumar:'suma',anadir:'anade',crear:'crea',hacer:'haz',preparar:'prepara',presupuestar:'presupuesta',finalizar:'finaliza',terminar:'termina',acabar:'acaba',cerrar:'cierra',abrir:'abre'};
  n=n.split(' ').map(t=>verbos[t]||t).join(' ');
@@ -937,6 +939,7 @@ function vzMenuTrabajo(j){
   :`¿Qué hago con «${j.name}»: apuntar horas, añadir un material, un cobro o decirte cómo va?`,'accionTrabajo');
 }
 function vzNombreNuevo(nombre,jobType){
+ if(vzEsPregunta(vzNorm(nombre)))return false; /* una pregunta nunca es un nombre */
  nombre=vzNombrePresentable(nombre);
  if(!nombre)return false;
  vzRegistrarIntencion('nombreNuevo');
@@ -950,6 +953,7 @@ function vzNombreNuevo(nombre,jobType){
  vzDecir(`«${nombre}» no lo tengo creado. ¿Lo creo como ${VZ.pending.jobType.toLowerCase()}, hago un presupuesto o es otra cosa?`,'crearOQue');
 }
 function vzIntentarNombreSuelto(raw,norm){
+ if(vzEsPregunta(norm))return false; /* una pregunta nunca es un nombre */
  let jobType='Trabajo',crudo=String(raw).trim();
  const pref=norm.match(/^(trabajo|obra)\s+(.+)$/);
  if(pref){
@@ -1271,13 +1275,263 @@ function vzQuery(norm){
  }
  return false;
 }
+/* ===== Preguntas sobre sus datos: la libreta responde, no crea trabajos
+   con la pregunta como nombre. Regla de oro: una frase interrogativa o que
+   empieza por tengo/dime/qué/cuánto/cuáles/cuándo/quién/cómo/puedes/sabes/
+   lista NUNCA es un nombre de trabajo nuevo. ===== */
+function vzEsPregunta(norm){
+ return /^(que|cuanto|cuanta|cuantos|cuantas|cual|cuales|cuando|donde|quien|quienes|como|tengo|dime|decirme|decir|nombra|lista|puedes|sabes|hay)\b/.test(norm);
+}
+const vzEsComandoPregunta=norm=>/cuanto costaria|que le cobro por|cuanto le cobro|que cobro por|precio para|puedes (apuntar|anotar|crear|hacer|anadir|poner|meter)|quiero (apuntar|anotar|crear|hacer|un presupuesto|una obra|un trabajo)|^(tengo|me ha salido|ha salido)\s+(un|una)\s+(trabajo|obra)\b|tengo que (apuntar|anotar|crear|hacer|presupuestar)/.test(norm);
+function vzAbandonarPendiente(exp){
+ if(exp==='datosOferta'||(exp&&exp.startsWith('dato'))){D.prefs.voiceDataDeclined=true;save()}
+ VZ.pending=null;VZ.candidatos=[];VZ.sugerencia=false;VZ.expect=null;VZ.reintentos=0;
+ const c=$('vozConf');c.style.display='none';c.innerHTML='';
+}
+const vzResponder=txt=>{VZ.reintentos=0;vzAlgoMas(txt)};
+const vzListaTxt=a=>a.length<=1?(a[0]||''):a.slice(0,-1).join('; ')+' y '+a[a.length-1];
+function vzResumenTrabajo(j){
+ const t=jobTotal(j),f=falta(j);
+ return `«${j.name}», ${eur(t)}${j.done?', finalizado':', abierto'}${f>0.005?`, te faltan ${eur(f)} por cobrar`:(t>0.005?', cobrado del todo':', sin cobrar')}`;
+}
+function vzTrabajosOrdenados(){
+ const ultima=j=>Math.max(0,...D.logs.filter(l=>l.j===j.id).map(l=>+new Date(l.d+'T12:00')),...j.payments.map(p=>+new Date(p.date+'T12:00')),j.done?+new Date(j.done+'T12:00'):0);
+ return D.jobs.slice().sort((a,b)=>(a.done?1:0)-(b.done?1:0)||ultima(b)-ultima(a));
+}
+/* Trabajo mencionado en una pregunta: fuera el andamiaje («cuánto vale…») */
+function vzMencion(norm){
+ const fuera=new Set(['cuanto','cuanta','cuantos','cuantas','que','cual','cuales','cuando','donde','quien','como','tengo','dime','llevo','he','ha','han','ganado','cobrado','facturado','vale','cuesta','costado','horas','hora','trabaje','trabajado','estuve','fui','en','de','del','la','el','los','las','este','esta','mes','semana','hoy','ayer','anteayer','me','debe','deben','desde','sin','cobrar','por','falta','faltan','trabajo','obra','ultima','vez','fue','era','a','al','con','para','dinero','total']);
+ const resto=vzToks(norm).filter(t=>!fuera.has(t)).join(' ');
+ if(!resto)return[];
+ const c=vzMatch(resto);
+ return c.length?c:vzMatch(norm);
+}
+function vzConsultaDatos(norm){
+ const hoyK=key(new Date()),mes=hoyK.slice(0,7);
+ /* Lo aprendido y sus datos */
+ if(/olvida lo aprendido|borra lo aprendido|olvida todo lo que has aprendido/.test(norm)){
+  VZ.reintentos=0;
+  if(!resumenAprendido().length)return vzResponder('Todavía no he aprendido nada, así que no hay nada que olvidar.'),true;
+  vzDecir('¿Olvido todo lo aprendido: tarifa, jornada, precios de materiales y tu forma de decirlo? Tus trabajos y datos no se tocan.','olvidarConfirm');
+  return true;
+ }
+ if(/que has aprendido|que sabes de mi|que recuerdas de mi/.test(norm)){
+  const p=resumenAprendido();
+  vzResponder(p.length?`He aprendido esto de ti: ${p.join('; ')}. Todo está en la pestaña Trabajos, en «Lo que he aprendido», y puedes borrarlo cuando quieras.`:'Todavía no he aprendido nada de ti. Apunta horas y materiales y empezaré a recordar tu tarifa, tu jornada y tus precios.');
+  return true;
+ }
+ if(/como me llamo|que datos tienes|mis datos|datos mios|que sabes de mis datos/.test(norm)){
+  const partes=[D.me,D.biz.sub,D.biz.tel&&'teléfono '+D.biz.tel,D.biz.mail,tarifaHabitual()&&eur(tarifaHabitual())+' la hora'].filter(Boolean);
+  if(partes.length)vzResponder('Tengo guardados estos datos tuyos: '+partes.join(', ')+'. Están en este móvil y salen solos en presupuestos y facturas.');
+  else vzDecir('Todavía no tengo tus datos guardados. Puedes meterlos en la tarjeta de la pantalla o en Trabajos, y quedarán por defecto en este móvil.','comando');
+  return true;
+ }
+ if(/cual es mi tarifa|mi tarifa|a cuanto cobro|cuanto cobro la hora|precio de mi hora/.test(norm)){
+  const t=tarifaHabitual();
+  vzResponder(t?`Tu tarifa habitual es ${eur(t)} la hora.`:'Todavía no tengo tu tarifa guardada. Cuando crees un trabajo te la preguntaré y la recordaré.');
+  return true;
+ }
+ /* Materiales guardados y su precio */
+ if(/^(materiales|que materiales|cuantos materiales|lista de materiales|materiales (guardados|frecuentes)|que materiales tengo)/.test(norm)){
+  const favs=D.favMats;
+  if(favs.length)vzResponder(`Tienes ${favs.length} ${favs.length===1?'material guardado':'materiales guardados'}: ${vzListaTxt(favs.slice(0,6).map(f=>`${f.n} a ${eur(f.p)}`))}${favs.length>6?` y ${favs.length-6} más`:''}.`);
+  else{
+   const aprendidos=Object.values(D.learn.mats||{});
+   if(aprendidos.length)vzResponder('Guardados como frecuentes aún no hay ninguno, pero recuerdo estos precios: '+vzListaTxt(aprendidos.slice(0,6).map(e=>`${e.n} a ${eur(e.p)}`))+'.');
+   else vzResponder('Todavía no tienes materiales guardados. Cuando apuntes uno dos veces, lo recordaré con su precio.');
+  }
+  return true;
+ }
+ if(/^(a cuanto tengo|a cuanto esta|cuanto cuesta|cuanto vale|que precio tiene|precio de|precio del)/.test(norm)){
+  const fuera=new Set(['a','cuanto','cuanta','tengo','esta','cuesta','vale','que','precio','de','del','el','la','los','las','un','una','guardado','guardada']);
+  const resto=vzToks(norm).filter(t=>!fuera.has(t)).join(' ');
+  const rt=vzClean(resto);
+  const fav=D.favMats.find(f=>{const ft=vzClean(f.n);return ft.every(t=>rt.includes(t))||rt.every(t=>ft.includes(t))});
+  const ap=fav?null:learnLookup(resto);
+  if(fav){vzResponder(`«${fav.n}» lo tienes guardado a ${eur(fav.p)}.`);return true}
+  if(ap){vzResponder(`«${ap.n}» te lo recuerdo a ${eur(ap.p)}, de la última vez.`);return true}
+  /* si no es material guardado, puede ser un trabajo: sigue abajo */
+ }
+ /* Presupuestos */
+ if(/^(presupuestos|que presupuestos|cuantos presupuestos|cuales.*presupuestos|lista de presupuestos|tengo presupuestos|hay presupuestos|presupuestos (sin convertir|pendientes))/.test(norm)||/presupuestos tengo|presupuestos sin convertir/.test(norm)){
+  if(!D.budgets.length){vzDecir('Todavía no tienes ningún presupuesto. ¿Hacemos uno? Dime por ejemplo: haz un presupuesto para el baño.','comando');return true}
+  const pend=D.budgets.filter(b=>!b.jobId),conv=D.budgets.filter(b=>b.jobId);
+  const lista=[...pend,...conv].slice(0,5).map(b=>`«${b.name}», ${eur(budgetTotal(b))} sin IVA${b.jobId?', ya convertido en trabajo':', sin convertir'}`);
+  vzResponder(`Tienes ${D.budgets.length} ${D.budgets.length===1?'presupuesto':'presupuestos'}${pend.length?`, ${pend.length} sin convertir`:''}: ${vzListaTxt(lista)}${D.budgets.length>5?` y ${D.budgets.length-5} más`:''}.`);
+  return true;
+ }
+ /* Cobros concretos antes que la lista de trabajos */
+ if(/desde cuando me debe|desde cuando.*sin cobrar|cuanto hace que me debe/.test(norm)){
+  const cands=vzMencion(norm);
+  if(cands.length===1){
+   const j=cands[0];
+   if(falta(j)<=0.005)vzResponder(`«${j.name}» no te debe nada: está cobrado del todo.`);
+   else if(j.done)vzResponder(`«${j.name}» está finalizado desde el ${fecha(j.done)} (hace ${daysSince(j.done)} días) y te faltan ${eur(falta(j))} por cobrar.`);
+   else vzResponder(`«${j.name}» sigue abierto y llevas ${eur(falta(j))} sin cobrar de momento.`);
+  }else if(cands.length>1)vzResponder('Hay varios parecidos: '+cands.map(j=>j.name).join(', ')+'. Dime cuál y te lo cuento.');
+  else vzResponder('No encuentro ese trabajo. Pregúntame «qué trabajos tengo» y te los digo.');
+  return true;
+ }
+ if(/trabajos.*sin cobrar|que.*sin cobrar|quien.*sin cobrar|pendientes de cobro|sin cobrar todavia/.test(norm)){
+  const sin=D.jobs.filter(j=>falta(j)>0.005).sort((a,b)=>falta(b)-falta(a));
+  if(!sin.length)vzResponder('No tienes ningún trabajo sin cobrar: todo lo apuntado está cobrado.');
+  else vzResponder(`Tienes ${sin.length} ${sin.length===1?'trabajo':'trabajos'} sin cobrar del todo: ${vzListaTxt(sin.slice(0,5).map(j=>`«${j.name}», faltan ${eur(falta(j))}${j.done?', finalizado':', abierto'}`))}${sin.length>5?` y ${sin.length-5} más`:''}. En total, ${eur(sin.reduce((s,j)=>s+falta(j),0))}.`);
+  return true;
+ }
+ if(/cuanto me debe\b|cuanto falta.*en\b|cuanto falta de\b/.test(norm)){
+  const cands=vzMencion(norm);
+  if(cands.length===1){const j=cands[0];vzResponder(falta(j)>0.005?`En «${j.name}» faltan ${eur(falta(j))} por cobrar, de un total de ${eur(jobTotal(j))}.`:`«${j.name}» está cobrado del todo.`);return true}
+ }
+ /* Trabajos: la pregunta de la captura */
+ if(/^(trabajos|obras|que trabajos|cuantos trabajos|cuales.*trabajos|lista de trabajos|que obras|cuantas obras|cuales.*obras|lista de obras|tengo algun|tengo trabajos|tengo obras|hay algun trabajo|hay trabajos|trabajos (pendientes|abiertos|en marcha)|obras (abiertas|pendientes)|que tengo entre manos)/.test(norm)||/trabajos tengo|obras tengo|trabajos hay|obras hay/.test(norm)){
+  const soloAbiertos=/abiert|entre manos|en marcha/.test(norm)||/trabajos pendientes/.test(norm);
+  const todos=vzTrabajosOrdenados(),lista=soloAbiertos?todos.filter(j=>!j.done):todos;
+  if(!D.jobs.length){vzDecir('Todavía no tienes ningún trabajo creado. ¿Creamos uno? Dime por ejemplo: crea trabajo cocina.','comando');return true}
+  if(!lista.length){vzResponder(`No tienes trabajos abiertos ahora mismo. Tienes ${D.jobs.length} finalizado${D.jobs.length===1?'':'s'}: ${vzListaTxt(todos.slice(0,5).map(j=>j.name))}.`);return true}
+  vzResponder(`Tienes ${lista.length} ${lista.length===1?'trabajo':'trabajos'}${soloAbiertos?' abiertos':''}: ${vzListaTxt(lista.slice(0,5).map(vzResumenTrabajo))}${lista.length>5?`. Y ${lista.length-5} más`:''}.`);
+  return true;
+ }
+ /* Horas y días */
+ if(/que apunte|que he apuntado|que apuntamos|que hice (hoy|ayer)|que trabaje (hoy|ayer)/.test(norm)){
+  const f=vzFechaFrase(norm).date,logs=D.logs.filter(l=>l.d===f);
+  if(!logs.length)vzResponder(`${vzCap(vzFechaTxt(f))} no hay nada apuntado todavía.`);
+  else vzResponder(`${vzCap(vzFechaTxt(f))} apuntaste: ${vzListaTxt(logs.map(l=>`${fh(l.h)} horas en «${job(l.j).name}»${l.m.length?', con '+l.m.map(x=>fh(x.q)+' × '+x.n).join(', '):''}`))}.`);
+  return true;
+ }
+ if(/cuando (trabaje|estuve|fui)|ultima vez que (trabaje|estuve|fui)/.test(norm)){
+  const cands=vzMencion(norm);
+  if(cands.length===1){
+   const j=cands[0],logs=D.logs.filter(l=>l.j===j.id).sort((a,b)=>a.d.localeCompare(b.d));
+   if(!logs.length)vzResponder(`En «${j.name}» todavía no has apuntado ningún día.`);
+   else vzResponder(`En «${j.name}» trabajaste por última vez ${vzFechaTxt(logs[logs.length-1].d)} (${fecha(logs[logs.length-1].d)}). Llevas ${logs.length} ${logs.length===1?'día':'días'} y ${fh(totals(logs).h)} horas en total.`);
+  }else vzResponder('Dime en qué trabajo y te digo cuándo estuviste. Por ejemplo: «¿cuándo trabajé en cocina?».');
+  return true;
+ }
+ if(/cuantas horas|horas llevo|horas he (trabajado|hecho|echado)|horas trabaje/.test(norm)){
+  let logs=D.logs,periodo='en total';
+  if(/\bhoy\b|esta manana|esta tarde/.test(norm)){logs=logs.filter(l=>l.d===hoyK);periodo='hoy'}
+  else if(/\bayer\b/.test(norm)){const a=key(new Date(Date.now()-864e5));logs=logs.filter(l=>l.d===a);periodo='ayer'}
+  else if(/esta semana|en la semana/.test(norm)){
+   const d=new Date();d.setHours(12,0,0,0);const lunes=new Date(d.getTime()-((d.getDay()+6)%7)*864e5);
+   logs=logs.filter(l=>l.d>=key(lunes)&&l.d<=hoyK);periodo='esta semana';
+  }
+  else if(/este mes|en el mes/.test(norm)){logs=logs.filter(l=>l.d.startsWith(mes));periodo='este mes'}
+  const cands=vzMencion(norm);
+  if(cands.length===1){const j=cands[0];logs=logs.filter(l=>l.j===j.id);
+   vzResponder(`En «${j.name}» llevas ${fh(totals(logs).h)} horas ${periodo}.`);return true}
+  const t=totals(logs);
+  const porTrabajo=[...new Set(logs.map(l=>l.j))].map(id=>({j:job(id),h:totals(logs.filter(l=>l.j===id)).h})).filter(x=>x.h>0).sort((a,b)=>b.h-a.h);
+  vzResponder(t.h>0?`${vzCap(periodo)} llevas ${fh(t.h)} horas${porTrabajo.length>1?': '+vzListaTxt(porTrabajo.slice(0,4).map(x=>`${fh(x.h)} en «${x.j.name}»`)):porTrabajo.length===1?` en «${porTrabajo[0].j.name}»`:''}.`:`${vzCap(periodo)} todavía no has apuntado horas.`);
+  return true;
+ }
+ /* Dinero de un trabajo concreto */
+ if(/cuanto (vale|cuesta|llevo ganado|he ganado|gane|llevo facturado|he facturado|facture|llevo cobrado|he cobrado|cobre|llevo en|llevo de)\b/.test(norm)&&!/este mes|esta semana/.test(norm)){
+  const cands=vzMencion(norm);
+  if(cands.length===1){
+   const j=cands[0],t=totals(D.logs.filter(l=>l.j===j.id));
+   vzResponder(`«${j.name}» vale ${eur(jobTotal(j))} de momento: ${fh(t.h)} horas y ${eur(t.m)} de materiales. Cobrado ${eur(paid(j))} y faltan ${eur(falta(j))}.`);
+   return true;
+  }
+  if(cands.length>1){vzResponder('Hay varios parecidos: '+cands.map(j=>j.name).join(', ')+'. Dime cuál y te lo cuento.');return true}
+ }
+ if(/cuanto llevo (este mes|en el mes).*en\b|cuanto.*este mes en\b/.test(norm)){
+  const cands=vzMencion(norm);
+  if(cands.length===1){
+   const j=cands[0],logs=D.logs.filter(l=>l.j===j.id&&l.d.startsWith(mes)),t=totals(logs);
+   vzResponder(`Este mes en «${j.name}» llevas ${fh(t.h)} horas y ${eur(t.h*j.rate+t.m)} de trabajo.`);
+   return true;
+  }
+ }
+ /* Consultas que ya existían: cobros, cómo va, resumen del mes */
+ if(/^(cobros|cuanto falta por cobrar|que falta por cobrar|que me falta|falta por cobrar|cuanto me deben|quien me debe|que tengo pendiente|tengo pendiente|tengo algo pendiente|pendiente de cobro|cuanto debo cobrar|tengo que cobrar|como va|que tal va|resumen del mes|cuanto llevo este mes|cuanto.*este mes|cuanto (he cobrado|cobre|ganado|facturado|cobrado))/.test(norm)){
+  if(vzQuery(norm)){VZ.reintentos=0;vzRegistrarIntencion('consulta');return true}
+ }
+ /* Pregunta que no sabemos responder: decirlo, nunca crear un trabajo con ella */
+ if(vzEsPregunta(norm)&&!vzEsComandoPregunta(norm)){
+  vzResponder('Eso no lo sé responder todavía. Puedo decirte tus trabajos, lo que te deben, las horas que llevas o apuntar algo. ¿Qué prefieres?');
+  return true;
+ }
+ return false;
+}
+const vzEsConsulta=norm=>vzEsPregunta(norm)&&!vzEsComandoPregunta(norm)
+ ||/^(trabajos|obras|presupuestos|materiales|cobros)$/.test(norm)
+ ||/que has aprendido|olvida lo aprendido/.test(norm);
+/* Saludos, gracias y ayuda: como una persona, nunca como nombre de trabajo.
+   Con una pregunta pendiente, saluda y la recuerda sin atrapar a nadie;
+   la ayuda sí abandona lo pendiente, porque quien la pide está perdido. */
+const VZ_REPREGUNTA={confirmacion:'¿Lo guardo? Di «sí» o «no».',trabajo:'¿En qué trabajo?',horas:'¿Cuántas horas?',precio:'¿A qué precio?',tarifa:'¿A qué precio la hora?',importe:'¿Cuánto?',budgetName:'¿Para qué trabajo es el presupuesto?',budgetMats:'¿Añadimos materiales? Dime uno o «ya está».',budgetMatPrice:'¿A qué precio?',verPresupuesto:'¿Te lo muestro para enviarlo?',verResumen:'¿Quieres ver el resumen?',datoNombre:'¿Cómo te llamas?',datoActividad:'¿Cuál es tu actividad?',datoTelefono:'¿Tu teléfono?',datoCorreo:'¿Tu correo?',datoTarifa:'¿A cuánto cobras la hora?',datoConfirm:'¿Lo guardo? Di «sí» o «no».',tarifaHabitual:'¿A tu tarifa habitual, como siempre?',olvidarConfirm:'¿Olvido todo lo aprendido?',accionTrabajo:'¿Qué hago con ese trabajo: horas, un material, un cobro o te digo cómo va?',crearOQue:'¿Lo creo como trabajo, hago un presupuesto o es otra cosa?',detalle:'¿Quieres que te diga cuáles?',datosOferta:'¿Quieres que te pregunte tus datos para dejarlos guardados?'};
+function vzCharla(norm,exp){
+ const pila=D.me?D.me.trim().split(' ')[0]:'';
+ const seguir=txt=>{
+  VZ.reintentos=0;
+  if(exp&&VZ_REPREGUNTA[exp])vzDecir(txt+' Seguimos: '+VZ_REPREGUNTA[exp],exp);
+  else vzDecir(txt+' ¿Qué quieres apuntar? Puedes pedirme que apunte algo o preguntarme por tus trabajos y cobros.','comando');
+  return true;
+ };
+ if(/^(ayuda|que puedes (hacer|haz)|que sabes (hacer|haz)|que haces|para que sirves|como funcionas|que puedo decir|que puedo pedir|no se que decir|no se que (hacer|haz)|que hago)$/.test(norm)){
+  if(exp)vzAbandonarPendiente(exp);
+  VZ.reintentos=0;
+  vzDecir('Puedo apuntar horas y materiales, crear trabajos y presupuestos, apuntar cobros y responderte sobre lo tuyo. Háblame como quieras: «ocho horas en cocina», «¿qué trabajos tengo?», «¿cuánto me deben?», «¿cuántas horas llevo esta semana?» o «haz un presupuesto». Y para salir, di «nada más» o toca ✕ Salir. ¿Qué hacemos?','comando');
+  return true;
+ }
+ if(/^(hola|buenas|buenos dias|buenas tardes|buenas noches|que tal|que hay)$/.test(norm))
+  return seguir(pila?`Hola, ${pila}.`:'Hola.');
+ if(/^(gracias|muchas gracias|mil gracias)$/.test(norm))return seguir('De nada.');
+ if(/^(vale|perfecto|genial|muy bien|estupendo|de acuerdo)$/.test(norm)){
+  if(exp&&exp!=='comando'&&exp!=='opciones')return false; /* ahí «vale» es un sí */
+  return seguir('Perfecto.');
+ }
+ return false;
+}
+/* Cambio de tema: una orden clara nueva manda sobre lo pendiente.
+   Las respuestas cortas o ambiguas no: siguen en lo que estábamos. */
+function vzEsComandoNuevo(norm,exp){
+ if(!exp||exp==='comando'||exp==='algoMas')return false;
+ if((Array.isArray(D.learn.exprs)?D.learn.exprs:[]).some(e=>e.f===normKey(norm)))return true;
+ const p=VZ.pending;
+ /* Repetir la frase que creó la pregunta no es cambiar de tema: es insistir */
+ if(exp==='crearOQue'&&p&&p.name){
+  const toksP=vzClean(p.name),toksN=vzToks(norm).map(vzSing);
+  if(toksP.length&&toksP.every(t=>toksN.includes(t)))return false;
+ }
+ if(/\b(?:abre|ve a|ir a|muestra|vete a|llevame a|ensename|quiero ver)\s+(?:la\s+|el\s+)?(calendario|trabajos|presupuestos|contabilidad)\b/.test(norm))return true;
+ if(/^(crea|haz|empieza|comienza|abre|anade|pon|nuevo|nueva)\b.*\b(trabajo|obra)\b/.test(norm))return true;
+ if(/\bpresupuesto\b/.test(norm)||/^presupuesta\b/.test(norm)||/cuanto costaria|que le cobro por/.test(norm))
+  return exp!=='budgetMats'&&exp!=='crearOQue'&&exp!=='accionTrabajo'; /* ahí es la respuesta, con su contexto */
+ if(/^(finaliza|termina|acaba|cierra|remata)\b/.test(norm))return exp!=='accionTrabajo';
+ if(/anticipo|senal|a cuenta|me han pagado|han pagado|me han dado|he cobrado|\bcobre\b|me pagaron|cobrado todo|pagado todo|saldad|liquidad/.test(norm))
+  return exp!=='accionTrabajo'; /* anticipo desde el menú de un trabajo: es de ese trabajo */
+ if(/^(tengo|me ha salido|ha salido)\s+(un|una)\s+(trabajo|obra)\b/.test(norm))return true;
+ if(/^(empiezo|empieza|comienzo|comienza)\s+(en|con)\s+/.test(norm))return true;
+ const verbosApuntar=/^(apunta|anota|pon|mete|registra|graba|suma|anade|agrega|apuntame|anotame|ponme|meteme)\b/.test(norm);
+ const conHoras=/\b(horas?|minutos?|jornada|lo de siempre)\b/.test(norm)||!!vzFirstNum(vzToks(norm),1);
+ const conMaterial=/\b(sacos?|cajas?|paquetes?|rollos?|metros?|litros?|botes?|tubos?|placas?|bolsas?|botellas?|piezas?|unidades?|latas?)\b/.test(norm);
+ if(verbosApuntar&&(conHoras||conMaterial||/^(apunta|anota|pon|mete|apuntame|anotame|ponme)\s+en\s+/.test(norm))){
+  if(exp==='accionTrabajo'&&p&&p.jobId){
+   const cands=vzMatch(vzJobPhrase(norm));
+   return cands.length===1&&cands[0].id!==p.jobId; /* en el mismo trabajo, es su respuesta */
+  }
+  if((exp==='budgetMats'||exp==='materialSuelto')&&conMaterial&&!conHoras)return false;
+  return true;
+ }
+ if(/\b\d+\s*horas?\b/.test(norm)||/^(una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+horas?\b/.test(norm)){
+  if(exp==='accionTrabajo'||exp==='horas')return false;
+  return /\ben\s+\w+/.test(norm);
+ }
+ /* Solo el nombre de un trabajo que ya existe: quiere hablar de ese */
+ if(['crearOQue','confirmacion','horas','precio','importe','tarifa'].includes(exp)&&vzToks(norm).length<=5&&!vzEsPregunta(norm)){
+  const cands=vzMatch(norm);
+  if(cands.length===1&&(!p||vzNorm(cands[0].name)!==vzNorm(p.name||'')))return true;
+ }
+ return false;
+}
 const VZ_SI=/^(si|vale|confirmo|ok|de acuerdo|guardalo|adelante|claro|venga|perfecto|por supuesto|dale|eso es|exacto)$/;
 const VZ_NO=/^(no|cancela|cancelar|dejalo|nada|nada mas|eso es todo|ya esta|termina|terminar|adios|hasta luego|mejor no|eso no|ni hablar|ninguno|ninguna)$/;
 function vzNoEntendido(){
  VZ.reintentos++;
  if(VZ.fraseActual)VZ.noEntendida=VZ.fraseActual;
- if(VZ.reintentos<2)return vzDecir('Perdona, no te he entendido. Prueba con: crea trabajo cocina, apunta ocho horas en cocina, o dime el nombre de un trabajo. ¿Me lo repites?','comando');
- return vzDecir('Sigo sin entenderte, perdona, pero seguimos hablando. ¿Quieres apuntar horas, crear un trabajo, un presupuesto o consultar cobros? Dime una palabra: horas, trabajo, presupuesto o cobros.','opciones');
+ if(VZ.reintentos<2)return vzDecir('Perdona, no te he entendido. Prueba con: crea trabajo cocina, apunta ocho horas en cocina, o dime el nombre de un trabajo. También puedes preguntarme qué trabajos tienes. ¿Me lo repites?','comando');
+ return vzDecir('Sigo sin entenderte, perdona, pero seguimos hablando. ¿Quieres apuntar horas, crear un trabajo, un presupuesto o consultar cobros? También puedes preguntarme qué trabajos tienes.','opciones');
 }
 function vzRutaAprendida(intent,norm){
  const date=vzFechaFrase(norm).date;
@@ -1314,6 +1568,17 @@ function vzProcesar(raw,fuente){
  if(salidaFuerte||salidaSuave)return vzTerminar('Perfecto. Hasta luego.');
  /* Entrar en un trabajo, también en mitad de otra pregunta */
  if(vzIntentarEntrar(raw,norm))return;
+ /* Interactuar de verdad: saludos/ayuda, preguntas sobre sus datos y
+    cambio de tema mandan sobre cualquier pregunta pendiente. Nadie se
+    queda atrapado respondiendo a lo que la app preguntó. */
+ const normQ=vzQuitarMuletillas(norm);
+ if(vzCharla(normQ,exp))return;
+ if(vzEsConsulta(normQ)&&!(exp==='detalle'&&/^(cual|cuales)$/.test(normQ))
+   &&!(exp==='accionTrabajo'&&/^(como va|que tal va|estado|cuanto falta|cuanto me deben)$/.test(normQ))){ /* desde el menú, es de ese trabajo */
+  vzAbandonarPendiente(exp);exp=null;VZ.fraseActual=normQ;
+  if(vzConsultaDatos(normQ))return;
+ }
+ if(exp&&vzEsComandoNuevo(normQ,exp)){vzAbandonarPendiente(exp);exp=null}
  if(exp==='datosOferta'){
   if(VZ_SI.test(norm)){VZ.pending={type:'datos',nombre:'',sub:'',tel:'',mail:'',rate:0};return vzDecir('Perfecto. ¿Cómo te llamas o cómo se llama tu empresa?','datoNombre')}
   if(VZ_NO.test(norm)){D.prefs.voiceDataDeclined=true;save();return vzDecir('Vale, no te lo vuelvo a preguntar. Puedes meterlos cuando quieras en la tarjeta de la pantalla o en Trabajos. ¿Qué quieres apuntar?','comando')}
@@ -1375,7 +1640,7 @@ function vzProcesar(raw,fuente){
   if(/^(cobros|cobro|consultar|consulta|pendiente)$/.test(n))return vzQuery('cuanto falta por cobrar');
   if(/^(material|materiales)$/.test(n))return vzDecir('Dime el material, por ejemplo «dos sacos de cemento».','materialSuelto');
   if(vzIntentarNombreSuelto(raw,n))return;
-  if(n.split(' ').length<=2)return vzDecir('Dime una palabra: horas, trabajo, presupuesto o cobros. O dime el nombre de un trabajo.','opciones');
+  if(n.split(' ').length<=2)return vzDecir('Puedo apuntar horas, crear un trabajo o un presupuesto, o contarte tus cobros. ¿Qué prefieres? También puedes decirme el nombre de un trabajo.','opciones');
   /* frase completa: se interpreta como comando nuevo, sin atraparla */
   VZ.expect=null;exp=null;
  }
@@ -1449,7 +1714,7 @@ function vzProcesar(raw,fuente){
    const after=p.afterCreate||{type:'hours',hours:null,date:key(new Date()),jobPhrase:p.name};
    return vzPrepare({type:'newJob',jobType:p.jobType,name:p.name,rate:null,afterCreate:after});
   }
-  return vzDecir(`«${p.name}» todavía no existe. Dime solo una palabra: trabajo, presupuesto u otra cosa.`,'crearOQue');
+  return vzDecir(`«${p.name}» todavía no existe. Puedo crearlo como trabajo, hacerte un presupuesto, o lo dejamos y me pides otra cosa. ¿Qué prefieres?`,'crearOQue');
  }
  if(exp==='confirmacion'&&VZ.pending){
   if(VZ_SI.test(norm)){const a=VZ.pending;VZ.pending=null;VZ.expect=null;return vzExecute(a)}
@@ -1576,29 +1841,10 @@ function vzProcesar(raw,fuente){
  VZ.fraseActual=norm;
  const toks=vzToks(norm);
  const fechaInfo=vzFechaFrase(norm),date=fechaInfo.date;
- if(/^(hola|buenas|buenos dias|buenas tardes|buenas noches|que tal)$/.test(norm)){
-  VZ.reintentos=0;
-  const pila=D.me?D.me.trim().split(' ')[0]:'';
-  return vzDecir(pila?`Hola, ${pila}. ¿Qué quieres apuntar?`:'Hola. ¿Qué quieres apuntar?','comando');
- }
- if(/^(ayuda|que puedes hacer|que puedes haz|que hacer|que sabes hacer|como funcionas|que puedo decir|que puedo pedir)$/.test(norm)){
-  VZ.reintentos=0;
-  return vzDecir('Puedo apuntar horas y materiales, crear trabajos y presupuestos, apuntar cobros y decirte cuánto te falta por cobrar. Háblame como quieras: «ocho horas en cocina», «cocina», «haz un presupuesto» o «cuánto me deben». ¿Qué hacemos?','comando');
- }
- if(/^(gracias|muchas gracias|genial|perfecto|muy bien)$/.test(norm)){VZ.reintentos=0;return vzAlgoMas('De nada.')}
+ if(vzCharla(norm,null))return;
  const aprendida=(Array.isArray(D.learn.exprs)?D.learn.exprs:[]).find(e=>e.f===normKey(norm));
  if(aprendida){VZ.reintentos=0;return vzRutaAprendida(aprendida.intent,norm)}
- if(/que has aprendido|que sabes de mi|que recuerdas de mi/.test(norm)){
-  VZ.reintentos=0;
-  const p=resumenAprendido();
-  return vzAlgoMas(p.length?`He aprendido esto de ti: ${p.join('; ')}. Todo está en la pestaña Trabajos, en «Lo que he aprendido», y puedes borrarlo cuando quieras.`:'Todavía no he aprendido nada de ti. Apunta horas y materiales y empezaré a recordar tu tarifa, tu jornada y tus precios.');
- }
- if(/olvida lo aprendido|borra lo aprendido|olvida todo lo que has aprendido/.test(norm)){
-  VZ.reintentos=0;
-  if(!resumenAprendido().length)return vzAlgoMas('Todavía no he aprendido nada, así que no hay nada que olvidar.');
-  return vzDecir('¿Olvido todo lo aprendido: tarifa, jornada, precios de materiales y tu forma de decirlo? Tus trabajos y datos no se tocan.','olvidarConfirm');
- }
- if((/^cuanto|^quien me debe|como va|que tal va|que tengo pendiente|quien me debe|resumen del mes|me debe\b|debo cobrar/.test(norm))&&vzQuery(norm)){VZ.reintentos=0;vzRegistrarIntencion('consulta');return}
+ if(vzConsultaDatos(norm))return;
  if(VZ_NO.test(norm))return vzTerminar('Perfecto. Hasta luego.');
  if(/presupuesto/.test(norm)&&/\b(convierte|convertir|pasa|pasar)\b/.test(norm)){
   VZ.reintentos=0;
@@ -1724,8 +1970,8 @@ function vzSinRespuesta(){
  if(!VZ.activa||!VZ.expect||VZ.modo!=='voz')return;
  VZ.sinResp++;
  if(VZ.sinResp<2){
-  const preguntas={comando:'¿Sigues ahí? Dime qué quieres apuntar.',confirmacion:'¿Lo guardo? Di «sí» o «no».',trabajo:'¿En qué trabajo?',horas:'¿Cuántas horas?',precio:'¿A qué precio?',tarifa:'¿A qué precio la hora?',importe:'¿Cuánto?',algoMas:'¿Algo más?',detalle:'¿Quieres que te diga cuáles?',budgetName:'¿Para qué trabajo es el presupuesto?',budgetMats:'¿Añadimos materiales? Dime uno o «ya está».',budgetMatPrice:'¿A qué precio?',verPresupuesto:'¿Te lo muestro para enviarlo?',verResumen:'¿Quieres ver el resumen?',datosOferta:'¿Sigues ahí? ¿Quieres que te pregunte tus datos para dejarlos guardados?',datoNombre:'¿Cómo te llamas?',datoActividad:'¿Cuál es tu actividad?',datoTelefono:'¿Tu teléfono?',datoCorreo:'¿Tu correo?',datoTarifa:'¿A cuánto cobras la hora?',datoConfirm:'¿Lo guardo? Di «sí» o «no».',tarifaHabitual:'¿A tu tarifa habitual, como siempre?',olvidarConfirm:'¿Olvido todo lo aprendido?',accionTrabajo:'¿Qué hago con ese trabajo: horas, un material, un cobro o te digo cómo va?',crearOQue:'¿Lo creo como trabajo, hago un presupuesto o es otra cosa?'};
-  vzDecir(preguntas[VZ.expect]||'¿Sigues ahí?',VZ.expect);
+  const preguntas={comando:'¿Sigues ahí? Sin prisa: cuando quieras, dime qué quieres apuntar o pregúntame por tus trabajos.',confirmacion:'¿Lo guardo? Di «sí» o «no».',trabajo:'¿En qué trabajo?',horas:'¿Cuántas horas?',precio:'¿A qué precio?',tarifa:'¿A qué precio la hora?',importe:'¿Cuánto?',algoMas:'¿Algo más?',detalle:'¿Quieres que te diga cuáles?',budgetName:'¿Para qué trabajo es el presupuesto?',budgetMats:'¿Añadimos materiales? Dime uno o «ya está».',budgetMatPrice:'¿A qué precio?',verPresupuesto:'¿Te lo muestro para enviarlo?',verResumen:'¿Quieres ver el resumen?',datosOferta:'Sin prisa: ¿quieres que te pregunte tus datos para dejarlos guardados?',datoNombre:'¿Cómo te llamas?',datoActividad:'¿Cuál es tu actividad?',datoTelefono:'¿Tu teléfono?',datoCorreo:'¿Tu correo?',datoTarifa:'¿A cuánto cobras la hora?',datoConfirm:'¿Lo guardo? Di «sí» o «no».',tarifaHabitual:'¿A tu tarifa habitual, como siempre?',olvidarConfirm:'¿Olvido todo lo aprendido?',accionTrabajo:'¿Qué hago con ese trabajo: horas, un material, un cobro o te digo cómo va?',crearOQue:'¿Lo creo como trabajo, hago un presupuesto o es otra cosa?'};
+  vzDecir(preguntas[VZ.expect]||'Cuando quieras seguimos.',VZ.expect);
  }else{
   VZ.sinResp=0;
   vzTerminar('Te dejo tranquilo. Cuando quieras, toca el micrófono o escríbelo aquí abajo.');
