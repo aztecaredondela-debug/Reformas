@@ -53,6 +53,14 @@ main{padding-bottom:110px}
 #pf{display:none}
 @media print{main,nav{display:none!important}#pf{display:block}html,body{background:#fff!important;background-image:none!important;color:#000!important;padding:0}@page{margin:14mm}}
 #pf{font:14px Helvetica,Arial,sans-serif;color:#000}#pf table{width:100%;border-collapse:collapse;margin:14px 0}#pf th{text-align:left;border-bottom:2px solid #000;padding:6px}#pf td{border-bottom:1px solid #000;padding:6px}#pf .r{text-align:right}#pf .t td{border-bottom:2px solid #000;font-weight:700;font-size:16px}#pf h1{all:unset;display:block;font-size:30px;font-weight:700;text-align:right}
+
+.chip{display:inline-block;margin:4px 4px 0 0;padding:8px 12px;border-radius:999px;border:1px solid var(--green);color:var(--green);background:#0b2016;font-size:14px}
+.alert{border:1px solid var(--gold);background:#2a2108;border-radius:14px;padding:12px;margin:12px 0}
+.alert2{border:2px solid #e05252;background:#2a0d0d;border-radius:14px;padding:12px;margin:12px 0}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700}
+.b-ok{background:#123d27;color:var(--green)}.b-mid{background:#3a2f0c;color:var(--gold)}.b-no{background:#3a1414;color:#ff8a8a}
+.payrow{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:6px}
+nav button{font-size:12px;padding:8px 2px}
 </style>
 </head>
 <body>
@@ -77,7 +85,7 @@ const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const fecha=k=>k.split('-').reverse().join('/');
 const job=id=>D.jobs.find(j=>j.id===id);
-let tab='cal',day=key(new Date()),month=new Date(),editing=null,filter='',invoice=null,armed='';
+let tab='cal',day=key(new Date()),month=new Date(),editing=null,filter='',invoice=null,armed='',budgetView=null,warnSave='',warnJob='',bkMsg='';
 month.setDate(1);
 
 function totals(logs){
@@ -85,9 +93,78 @@ function totals(logs){
  logs.forEach(l=>{h+=l.h;l.m.forEach(x=>{m+=x.q*x.p;const k=x.n.toLowerCase();mats[k]=mats[k]||{n:x.n,q:0,t:0};mats[k].q+=x.q;mats[k].t+=x.q*x.p})});
  return{h,m,mats:Object.values(mats)};
 }
-const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}</b><span class="g">${l.h} h</span></div><div class="mute">${fecha(l.d)}</div>${l.m.map((x,i)=>`<div class="row" style="margin-top:6px"><span class="grow mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</span>${del&&!job(l.j).done?`<button data-a="editm" data-id="${l.id}" data-i="${i}">Editar</button><button data-a="delm" data-id="${l.id}" data-i="${i}">${armed===l.id+':'+i?'¿Seguro?':'Borrar'}</button>`:''}</div>`).join('')}${del&&!job(l.j).done?`<div class="row" style="margin-top:10px"><button class="grow" data-a="edit" data-id="${l.id}">Editar registro</button><button class="grow" data-a="del" data-id="${l.id}">${armed===l.id?'Pulsa otra vez':'Borrar registro'}</button></div>`:''}${del&&job(l.j).done?'<div class="mute">Para corregir, reabre el trabajo desde su factura.</div>':''}</div>`;
+const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}</b><span class="g">${l.h} h</span></div><div class="mute">${fecha(l.d)}</div>${l.m.map((x,i)=>`<div class="row" style="margin-top:6px"><span class="grow mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</span></div>`).join('')}${del&&!job(l.j).done?`<div class="row" style="margin-top:10px"><button class="grow" data-a="edit" data-id="${l.id}">Editar registro</button><button class="grow" data-a="del" data-id="${l.id}">${armed===l.id?'Pulsa otra vez':'Borrar registro'}</button></div>`:''}${del&&job(l.j).done?'<div class="mute">Para corregir, reabre el trabajo desde su factura.</div>':''}</div>`;
 
 const matRow=x=>`<div class="mat"><input class="mn" placeholder="Material" value="${esc(x?.n)}"><input class="mq" inputmode="decimal" placeholder="Cant." value="${x?.q??''}"><input class="mp" inputmode="decimal" placeholder="€/ud" value="${x?.p??''}"><button data-a="rm" aria-label="Borrar material">✕</button></div>`;
+
+
+function migrate(){
+ D.jobs=Array.isArray(D.jobs)?D.jobs:[];D.logs=Array.isArray(D.logs)?D.logs:[];
+ D.budgets=Array.isArray(D.budgets)?D.budgets:[];D.favMats=Array.isArray(D.favMats)?D.favMats:[];
+ D.lastExport=D.lastExport||'';D.biz=D.biz||{sub:'Reformas y electricidad'};
+ D.jobs.forEach(j=>{j.payments=Array.isArray(j.payments)?j.payments:[]});
+}
+migrate();
+const fh=n=>String(Math.round(n*100)/100).replace('.',',');
+const jobTotal=j=>{const t=totals(D.logs.filter(l=>l.j===j.id));return t.h*j.rate+t.m};
+const paid=j=>j.payments.reduce((a,p)=>a+p.amount,0);
+const falta=j=>Math.max(0,Math.round((jobTotal(j)-paid(j))*100)/100);
+const payState=j=>{const t=jobTotal(j),p=paid(j);return t>0&&p>=t-0.005?'cobrado':p>0?'parcial':'sin cobrar'};
+const daysSince=k=>k?Math.floor((new Date(key(new Date())+'T12:00')-new Date(k+'T12:00'))/864e5):0;
+const overdue=j=>j.done&&falta(j)>0.005?daysSince(j.done):0;
+const waNum=ph=>{let n=String(ph||'').replace(/\D/g,'').replace(/^00/,'');if(n.length===9)n='34'+n;return n.length>=10?n:''};
+const reminderText=j=>`Hola${j.client?' '+j.client.split('\n')[0]:''}, te escribo por el trabajo «${j.name}», terminado el ${fecha(j.done)}. Quedan pendientes ${eur(falta(j))} de un total de ${eur(jobTotal(j))} (sin IVA). Cuando puedas, me lo ingresas o me dices cómo lo hacemos. ¡Gracias!`;
+const budgetTotal=b=>b.hours*b.rate+b.mats.reduce((a,x)=>a+x.q*x.p,0);
+function compareHTML(j){
+ if(!j.est)return'';
+ const t=totals(D.logs.filter(l=>l.j===j.id)),real=t.h*j.rate+t.m,dh=t.h-j.est.hours,dt=real-j.est.total;
+ const signo=(n,u)=>n>0.005?`+${fh(n)} ${u}`:n<-0.005?`${fh(n)} ${u}`:`igual`;
+ if(!j.done)return `<div class="mute" style="margin-top:6px">Presupuesto: ${fh(j.est.hours)} h · ${eur(j.est.total)} (sin IVA)</div>`;
+ return `<div class="box" style="margin:10px 0"><b>Presupuesto frente a real</b><div class="row"><span>Horas</span><span>${fh(j.est.hours)} h → ${fh(t.h)} h (${signo(dh,'h')})</span></div><div class="row"><span>Importe</span><span>${eur(j.est.total)} → ${eur(real)} (${dt>0.005?'+':''}${eur(dt)})</span></div><div class="mute">${dh>0.005?'Te pasaste de horas respecto al presupuesto.':dh<-0.005?'Terminaste en menos horas de las presupuestadas.':'Clavaste las horas del presupuesto.'}</div></div>`;
+}
+function paymentsHTML(j){
+ const t=jobTotal(j),p=paid(j),f=falta(j),st=payState(j),od=overdue(j);
+ const badge=st==='cobrado'?'<span class="badge b-ok">Cobrado</span>':st==='parcial'?'<span class="badge b-mid">Cobro parcial</span>':'<span class="badge b-no">Sin cobrar</span>';
+ const last=j.payments.length?j.payments.map(x=>x.date).sort().pop():'';
+ return `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><div class="row"><b>Cobros</b>${badge}</div>
+ ${od>7?`<div class="${od>15?'alert2':'alert'}" style="margin:8px 0">⚠️ Finalizado hace ${od} días y faltan ${eur(f)} por cobrar.${waNum(j.phone)?` <a href="https://wa.me/${waNum(j.phone)}?text=${encodeURIComponent(reminderText(j))}" target="_blank" rel="noopener" style="color:var(--gold);font-weight:700">Recordar por WhatsApp</a>`:''}</div>`:''}
+ <div class="row"><span class="mute">Total</span><b>${eur(t)}</b></div>
+ <div class="row"><span class="mute">Cobrado</span><b class="g">${eur(p)}</b></div>
+ <div class="row"><span class="mute">Falta por cobrar</span><b>${eur(f)}</b></div>
+ ${j.payments.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(x=>`<div class="payrow"><span class="mute grow">${fecha(x.date)} · ${esc(x.kind||'Pago')}</span><b>${eur(x.amount)}</b><button data-a="delPay" data-id="${j.id}" data-p="${x.id}">${armed==='pay'+x.id?'¿Seguro?':'Borrar'}</button></div>`).join('')}
+ ${f>0.005?`<label for="payamt-${j.id}">Añadir cobro (€)</label><div class="row"><input id="payamt-${j.id}" class="grow" inputmode="decimal" placeholder="Faltan ${eur(f)}"><input id="paydate-${j.id}" type="date" value="${key(new Date())}" style="width:150px"></div>
+ <label for="paykind-${j.id}">Tipo</label><select id="paykind-${j.id}"><option>Anticipo</option><option selected>Pago parcial</option><option>Pago final</option></select>
+ <p><button class="go" data-a="addPay" data-id="${j.id}">Añadir cobro</button> <button class="gold" data-a="payAll" data-id="${j.id}">Cobrado todo (${eur(f)})</button></p><div id="payerr-${j.id}" class="mute"></div>`
+ :(t>0?`<div class="mute" style="margin-top:6px">Cobrado del todo${last?' el '+fecha(last):''}. ✓</div>`:'')}
+ </div>`;
+}
+const paySummaryHTML=j=>`<div class="box"><div class="row"><span>Cobrado</span><b class="g">${eur(paid(j))}</b></div><div class="row"><span>Falta por cobrar</span><b>${eur(falta(j))}</b></div><div class="mute">Añade anticipos y pagos desde la pestaña Trabajos.</div></div>`;
+const favChips=tgt=>D.favMats.length?`<div class="mute" style="margin-top:8px">Materiales frecuentes (un toque):</div><div>${D.favMats.map(f=>`<button class="chip" data-a="fav" data-id="${f.id}" data-t="${tgt}">${esc(f.n)} · ${eur(f.p)}</button>`).join('')}</div>`:'';
+function backupHTML(){
+ const dias=D.lastExport?daysSince(D.lastExport):null;
+ return `<div class="box"><b>Copia de seguridad</b><div class="mute">${D.lastExport?`Última copia: ${fecha(D.lastExport)} (hace ${dias} días).`:'Todavía no has hecho ninguna copia.'} Exporta el archivo y guárdalo fuera del móvil (tu WhatsApp, correo o Drive).</div>
+ <p><button class="go" data-a="export">Exportar copia</button> <button data-a="importBtn">Importar copia</button></p>
+ <input type="file" id="bkfile" accept=".json,application/json" style="display:none"><div id="bkmsg" class="mute">${esc(bkMsg)}</div></div>`;
+}
+function alertsHTML(){
+ let h='';
+ const od=D.jobs.filter(j=>overdue(j)>7).sort((a,b)=>overdue(b)-overdue(a));
+ if(od.length)h+=`<div class="${od.some(j=>overdue(j)>15)?'alert2':'alert'}"><b>💶 Cobros pendientes</b>${od.map(j=>`<div class="payrow"><span class="grow">${esc(j.name)}: faltan <b>${eur(falta(j))}</b> (finalizado hace ${overdue(j)} días)</span>${waNum(j.phone)?`<a href="https://wa.me/${waNum(j.phone)}?text=${encodeURIComponent(reminderText(j))}" target="_blank" rel="noopener" style="color:var(--gold);font-weight:700">WhatsApp</a>`:`<button data-a="gotoJobs">Ver</button>`}</div>`).join('')}</div>`;
+ if((D.jobs.length||D.logs.length)&&(!D.lastExport||daysSince(D.lastExport)>30))
+  h+=`<div class="alert"><b>💾 Copia de seguridad</b><div class="mute">${D.lastExport?'Hace más de 30 días de tu última copia.':'Aún no has hecho ninguna copia de tus datos.'} Si se rompe el móvil, se pierde todo.</div><p><button class="gold" data-a="gotoSum">Hacer copia ahora</button></p></div>`;
+ return h;
+}
+async function exportBackup(){
+ const data=JSON.stringify({app:'reformas',version:2,exportedAt:new Date().toISOString(),data:D},null,1);
+ const name='reformas-copia-'+key(new Date())+'.json';
+ const file=new File([data],name,{type:'application/json'});
+ try{
+  if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Copia de seguridad de Reformas'});}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();}
+  D.lastExport=key(new Date());save();bkMsg='Copia exportada ✓ Guárdala fuera del móvil (WhatsApp, correo o Drive).';
+ }catch(e){bkMsg=e&&e.name==='AbortError'?'Exportación cancelada.':'No se pudo exportar. Vuelve a intentarlo.';}
+ render();
+}
 
 let act='',yr=String(new Date().getFullYear());
 function calendar(){
@@ -99,7 +176,7 @@ function calendar(){
   c+=`<button data-a="day" data-id="${k}" class="${k===day?'sel':''} ${k===key(new Date())?'today':''}">${i}<small>${h?h+'h':s.mats.length?'€':''}</small></button>`;
  }
  const open=D.jobs.filter(j=>!j.done),e=D.logs.find(l=>l.id===editing);
- return `<div class="box"><label for="act" style="margin-top:0">Trabajo u obra</label><select id="act"><option value="">Todos los trabajos</option>${D.jobs.map(j=>`<option value="${j.id}" ${act===j.id?'selected':''}>${esc(j.name)}${j.done?' (finalizado)':''}</option>`).join('')}</select></div><div class="row"><button data-a="prev" aria-label="Mes anterior">‹</button><b>${month.toLocaleDateString('es-ES',{month:'long',year:'numeric'})}</b><button data-a="next" aria-label="Mes siguiente">›</button></div>
+ return `<div class="box"><label for="act" style="margin-top:0">Trabajo u obra</label><select id="act"><option value="">Todos los trabajos</option>${D.jobs.map(j=>`<option value="${j.id}" ${act===j.id?'selected':''}>${esc(j.name)}${j.done?' (finalizado)':''}</option>`).join('')}</select></div><div class="row"><button data-a="prev" aria-label="Mes anterior">‹</button><b>${month.toLocaleDateString('es-ES',{month:'long',year:'numeric'})}</b><button data-a="next" aria-label="Mes siguiente">›</button></div><p style="text-align:center;margin:6px 0"><button data-a="today">Hoy</button></p>
  <div class="stats">${(()=>{const M=D.logs.filter(l=>l.d.startsWith(key(month).slice(0,7))&&mine(l)),t=totals(M);return `<div class="box"><span class="mute">Horas del mes</span><b>${t.h} h</b></div><div class="box"><span class="mute">Total del mes</span><b>${eur(M.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</b></div>`})()}</div>
  <div class="grid" style="margin-top:8px">${c}</div>
  <h2 id="dh">${fecha(day)}</h2>${D.logs.filter(l=>l.d===day&&mine(l)).map(l=>entry(l,1)).join('')}
@@ -107,7 +184,7 @@ function calendar(){
  <div class="g" style="font-size:20px;margin-top:6px">${esc(job(e?.j||act).name)}</div><input type="hidden" id="fj" value="${e?.j||act}">
  <label for="fh">Horas trabajadas</label><input id="fh" inputmode="decimal" placeholder="Ej.: 4,5" value="${e?.h??''}">
  <label>Materiales, cantidad y precio por unidad</label><div id="mats">${(e?.m.length?e.m:[null]).map(matRow).join('')}</div>
- <button data-a="mat">Añadir material</button> <button class="go" data-a="saveLog">Guardar día</button><div id="err" class="mute"></div></div>`
+ ${favChips('cal')}<div class="row" style="margin-top:10px"><span class="mute">Total del día</span><b id="liveTotal" class="g" style="font-size:20px"></b></div><button data-a="mat">Añadir material</button> <button class="go" data-a="saveLog">Guardar día</button><div id="err" class="mute"></div></div>`
  :`<div class="box">${!open.length?'Para apuntar horas, primero crea un trabajo u obra en la pestaña Trabajos.':act?'Este trabajo está finalizado. Reábrelo desde su factura para apuntar horas.':'Elige arriba el trabajo u obra para apuntar horas.'}</div>`}`;
 }
 function jobs(){
@@ -115,12 +192,20 @@ function jobs(){
  <label for="jn">Nombre</label><input id="jn" placeholder="Cocina de Ana">
  <label for="jt">Tipo</label><select id="jt"><option>Trabajo</option><option>Obra</option></select>
  <label for="jr">Precio por hora (€)</label><input id="jr" inputmode="decimal">
+ <label for="jc">Cliente (nombre)</label><input id="jc" placeholder="Ana García">
+ <label for="jp">Teléfono del cliente (WhatsApp)</label><input id="jp" type="tel" inputmode="tel">
+ <label for="ja">Dirección del cliente</label><input id="ja">
  <p><button class="go" data-a="newJob">Crear</button></p><div id="err" class="mute"></div></div>
- ${D.jobs.map(j=>{const t=totals(D.logs.filter(l=>l.j===j.id));return `<div class="box"><div class="row"><b>${esc(j.name)}</b><span class="${j.done?'mute':'g'}">${j.done?'Finalizado':'Abierto'}</span></div><div class="mute">${j.type}, ${t.h} h a ${eur(j.rate)}<br>Materiales: ${eur(t.m)}<br><b>Total: ${eur(t.h*j.rate+t.m)}</b></div><p><button class="go" data-a="open" data-id="${j.id}">Abrir</button> <button class="gold" data-a="invoice" data-id="${j.id}">${j.done?'Ver factura':'Finalizar y facturar'}</button> <button data-a="deljob" data-id="${j.id}">${armed==='job'+j.id?'Pulsa otra vez: se borra todo':'Eliminar'}</button></p></div>`}).join('')}`;
+ ${D.jobs.map(j=>{const t=totals(D.logs.filter(l=>l.j===j.id));return `<div class="box"><div class="row"><b>${esc(j.name)}</b><span class="${j.done?'mute':'g'}">${j.done?'Finalizado':'Abierto'}</span></div><div class="mute">${j.type}, ${fh(t.h)} h a ${eur(j.rate)}<br>Materiales: ${eur(t.m)}<br><b>Total: ${eur(t.h*j.rate+t.m)}</b>${j.client?`<br>Cliente: ${esc(j.client)}`:''}${j.phone?`<br>Tel. ${esc(j.phone)}`:''}${j.addr?`<br>${esc(j.addr)}`:''}</div>${compareHTML(j)}${paymentsHTML(j)}<p><button class="go" data-a="open" data-id="${j.id}">Abrir</button> <button class="gold" data-a="invoice" data-id="${j.id}">${j.done?'Ver factura':'Finalizar y facturar'}</button> <button data-a="deljob" data-id="${j.id}">${armed==='job'+j.id?'Pulsa otra vez: se borra todo':'Eliminar'}</button></p></div>`}).join('')}
+ <div class="box"><b>Materiales frecuentes</b><div class="mute">Los que usas siempre, con su precio. Saldrán como botones al apuntar el día y en los presupuestos.</div>
+ ${D.favMats.map(f=>`<div class="payrow"><span class="grow">${esc(f.n)}</span><input data-favp="${f.id}" inputmode="decimal" value="${f.p}" style="width:90px" aria-label="Precio de ${esc(f.n)}"><span class="mute">€</span><button data-a="delFav" data-id="${f.id}">${armed==='fav'+f.id?'¿Seguro?':'Borrar'}</button></div>`).join('')||'<div class="mute" style="margin-top:6px">Aún no hay ninguno. Añade el primero:</div>'}
+ <label for="favn">Material</label><input id="favn" placeholder="Saco de cemento">
+ <label for="favp">Precio por unidad (€)</label><input id="favp" inputmode="decimal">
+ <p><button class="go" data-a="addFav">Añadir material frecuente</button></p><div id="faverr" class="mute"></div></div>`;
 }
 function invoiceText(j){
  const L=D.logs.filter(l=>l.j===j.id),t=totals(L);
- return [`FACTURA (sin IVA)`,`Realizado por: ${D.me}`,...memb(),`${j.type}: ${j.name}`,`Fecha: ${fecha(j.done)}`,'',`Mano de obra: ${t.h} h × ${eur(j.rate)} = ${eur(t.h*j.rate)}`,'','Materiales:',...t.mats.map(x=>`- ${x.q} × ${x.n}: ${eur(x.t)}`),`Total materiales: ${eur(t.m)}`,'',`TOTAL: ${eur(t.h*j.rate+t.m)}`,...(j.obs?['','Observaciones:',j.obs]:[])].join('\n');
+ return [`FACTURA (sin IVA)`,`Realizado por: ${D.me}`,...memb(),`${j.type}: ${j.name}`,...(j.client?['Cliente: '+j.client]:[]),...(j.addr?[j.addr]:[]),`Fecha: ${fecha(j.done)}`,'',`Mano de obra: ${t.h} h × ${eur(j.rate)} = ${eur(t.h*j.rate)}`,'','Materiales:',...t.mats.map(x=>`- ${x.q} × ${x.n}: ${eur(x.t)}`),`Total materiales: ${eur(t.m)}`,'',`TOTAL: ${eur(t.h*j.rate+t.m)}`,...(paid(j)>0?[`Cobrado: ${eur(paid(j))}`,`Falta por cobrar: ${eur(falta(j))}`]:[]),...(j.obs?['','Observaciones:',j.obs]:[])].join('\n');
 }
 function invoiceView(){
  const j=job(invoice),t=totals(D.logs.filter(l=>l.j===j.id));
@@ -128,11 +213,13 @@ function invoiceView(){
  <label for="me">Nombre del membrete</label><input id="me" value="${esc(D.me)}">
  <label for="ir">Precio por hora (€)</label><input id="ir" inputmode="decimal" value="${j.rate}">
  <label for="cl">Cliente (nombre y dirección)</label><input id="cl" value="${esc(j.client)}">
+ <label for="ca">Dirección del cliente</label><input id="ca" value="${esc(j.addr)}">
  <label for="ct">Teléfono del cliente (WhatsApp)</label><input id="ct" type="tel" inputmode="tel" value="${esc(j.phone)}">
  <label for="ob">Observaciones (trabajo realizado)</label><textarea id="ob" style="height:120px;font-size:16px">${esc(j.obs)}</textarea>
  <div class="box"><div class="row"><span>Mano de obra, ${t.h} h</span><b>${eur(t.h*j.rate)}</b></div>
  ${t.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}
  <div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(t.h*j.rate+t.m)}</div><div class="mute" style="text-align:right">Sin IVA</div></div>
+ ${compareHTML(j)}${paySummaryHTML(j)}
  <button class="gold" data-a="print">Imprimir</button> <button data-a="word">Descargar en Word</button> <button class="go" data-a="copy">Copiar factura</button> <button data-a="reopen">Reabrir trabajo</button><div id="out"></div><p class="mute">Revisa la factura antes de enviarla.</p><a data-a="wa" href="#" target="_blank" rel="noopener" class="go" style="display:block;text-align:center;padding:14px;border-radius:12px;color:#000;text-decoration:none">Enviar por WhatsApp</a>`;
 }
 function hd(){$('bn').textContent=D.me;$('bs').textContent=D.biz.sub||''}
@@ -161,7 +248,7 @@ async function word(j){
   const pic=`<w:r><w:drawing><wp:inline><wp:extent cx="900000" cy="900000"/><wp:docPr id="1" name="Logo"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="900000" cy="900000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
   const head=table([1700,4300,3600],'<w:tr>'+cell(1700,P(pic,'left',0))+cell(4300,P(R(D.me,{b:1,s:30}))+memb().map(v=>P(R(v,{s:19}),'left',0)).join(''))+cell(3600,P(R('FACTURA',{b:1,c:'B8962E',s:48}),'right')+P(R('Fecha: '+fecha(j.done)),'right'))+'</w:tr>');
   const body=head+P('','left',240,'000000')
-   +P(R('Cliente',{b:1,c:'1E8C55'}))+P(R(j.client||'________________________'))+P(R(j.type+': '+j.name),'left',300)
+   +P(R('Cliente',{b:1,c:'1E8C55'}))+P(R(j.client||'________________________'))+(j.addr?P(R(j.addr)):'' )+P(R(j.type+': '+j.name),'left',300)
    +table(W,row(['Concepto','Cantidad','Precio','Importe'],{b:1,c:'D4AF37',fill:'000000'})
     +row(['Mano de obra',t.h+' h',eur(j.rate),eur(t.h*j.rate)])
     +Object.values(mats).map(m=>row([m.n,String(m.q),eur(m.p),eur(m.q*m.p)])).join('')
@@ -182,7 +269,7 @@ function printHTML(j){
  L.forEach(l=>l.m.forEach(m=>{const k=m.n.toLowerCase()+'|'+m.p;mats[k]=mats[k]||{n:m.n,q:0,p:m.p};mats[k].q+=m.q}));
  const tr=(a,b,c,d,cl)=>`<tr${cl?` class="${cl}"`:''}><td>${a}</td><td class="r">${b}</td><td class="r">${c}</td><td class="r">${d}</td></tr>`;
  return `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #000;padding-bottom:12px"><div style="display:flex;gap:14px;align-items:center"><svg width="70" height="70" viewBox="0 0 64 64"><path d="M4 30 32 7l28 23M11 27v30h42V27" fill="none" stroke="#000" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 42 15 35 20 31h9v-2h5v12h-5v-2h-3l1 15h-7l1-15-4-1zM41 29 33 43h6l-3 12 14-17h-7l4-9z" fill="#000"/></svg><div><b style="font-size:20px">${esc(D.me)}</b>${memb().map(v=>`<div>${esc(v)}</div>`).join('')}</div></div><div><h1>FACTURA</h1><div style="text-align:right">Fecha: ${fecha(j.done)}</div></div></div>
- <p><b>Cliente</b><br>${esc(j.client||'________________________')}</p><p>${j.type}: ${esc(j.name)}</p>
+ <p><b>Cliente</b><br>${esc(j.client||'________________________')}${j.addr?'<br>'+esc(j.addr):''}</p><p>${j.type}: ${esc(j.name)}</p>
  <table><tr><th>Concepto</th><th class="r">Cantidad</th><th class="r">Precio</th><th class="r">Importe</th></tr>${tr('Mano de obra',t.h+' h',eur(j.rate),eur(t.h*j.rate))}${Object.values(mats).map(m=>tr(esc(m.n),m.q,eur(m.p),eur(m.q*m.p))).join('')}${tr('Mano de obra','','',eur(t.h*j.rate))}${tr('Materiales','','',eur(t.m))}${tr('TOTAL (sin IVA)','','',eur(t.h*j.rate+t.m),'t')}</table>
  ${j.obs?`<p><b>Observaciones</b></p>${esc(j.obs).replace(/\n/g,'<br>')}`:''}<p style="text-align:center;margin-top:40px">Gracias por su confianza.</p>`;
 }
@@ -192,32 +279,116 @@ function summary(){
  const sm=A=>A.reduce((a,l)=>a+l.h*job(l.j).rate,0)+totals(A).m,mo={};
  L.forEach(l=>(mo[l.d.slice(0,7)]=mo[l.d.slice(0,7)]||[]).push(l));
  const fac=L.filter(l=>job(l.j).done),pen=L.filter(l=>!job(l.j).done);
+ const matchJ=j=>!filter||j.id===filter||j.type===filter;
+ const cobrado=D.jobs.filter(matchJ).reduce((a,j)=>a+j.payments.filter(p=>!yr||p.date.startsWith(yr)).reduce((x,p)=>x+p.amount,0),0);
+ const porCobrar=D.jobs.filter(j=>matchJ(j)&&j.done&&(!yr||j.done.startsWith(yr))).reduce((a,j)=>a+falta(j),0);
  const o=(v,n)=>`<option value="${v}" ${filter===v?'selected':''}>${esc(n)}</option>`;
  return `<div class="row" style="gap:10px;align-items:flex-end"><div class="grow"><label for="yr">Año</label><select id="yr"><option value="" ${yr?'':'selected'}>Todos</option>${yrs.map(y=>`<option ${yr===y?'selected':''}>${y}</option>`).join('')}</select></div><div class="grow"><label for="fl">Ver</label><select id="fl">${o('','Todo')}${o('Trabajo','Solo trabajos')}${o('Obra','Solo obras')}${D.jobs.map(j=>o(j.id,j.name)).join('')}</select></div></div>
  <div class="box"><div class="row"><span>Horas invertidas</span><b class="g">${t.h} h</b></div><div class="row"><span>Mano de obra</span><b>${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0))}</b></div><div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</div><div class="mute" style="text-align:right">Coste total sin IVA</div></div>
+ ${backupHTML()}<div class="stats"><div class="box"><span class="mute">Cobrado${yr?' en '+yr:''}</span><b>${eur(cobrado)}</b></div><div class="box"><span class="mute">Falta por cobrar</span><b>${eur(porCobrar)}</b></div></div>
  <div class="stats"><div class="box"><span class="mute">Facturado</span><b>${eur(sm(fac))}</b></div><div class="box"><span class="mute">Pendiente de facturar</span><b>${eur(sm(pen))}</b></div></div>
  <h2>Por meses</h2><div class="box">${Object.keys(mo).sort().reverse().map(k=>{const A=mo[k],t2=totals(A);return `<div class="row"><span>${new Date(k+'-01T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'})}<br><span class="mute">${t2.h} h, materiales ${eur(t2.m)}</span></span><b>${eur(sm(A))}</b></div>`}).join('<hr style="border:0;border-top:1px solid var(--line)">')||'<div class="mute">Sin movimientos en este periodo.</div>'}</div>
- <h2>Desglose por trabajo</h2>${D.jobs.map(j=>{const M=L.filter(l=>l.j===j.id);if(!M.length)return'';const s=totals(M);return `<details class="box"><summary><b>${esc(j.name)}</b><br><span class="mute">${j.type}, ${s.h} h, ${eur(s.h*j.rate+s.m)}</span></summary><div class="row"><span>Mano de obra (${s.h} h × ${eur(j.rate)})</span><b>${eur(s.h*j.rate)}</b></div><div class="row"><span>Materiales</span><b>${eur(s.m)}</b></div>${s.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}<h2>Día a día</h2>${M.map(l=>`<div class="row"><span>${fecha(l.d)}</span><span class="g">${l.h} h</span></div>${l.m.map(x=>`<div class="mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</div>`).join('')}`).join('')}</details>`}).join('')||'<div class="mute">Apunta horas en el calendario y saldrán aquí.</div>'}`;
+ <h2>Desglose por trabajo</h2>${D.jobs.map(j=>{const M=L.filter(l=>l.j===j.id);if(!M.length)return'';const s=totals(M);return `<details class="box"><summary><b>${esc(j.name)}</b><br><span class="mute">${j.type}, ${fh(s.h)} h, ${eur(s.h*j.rate+s.m)} · cobrado ${eur(paid(j))}, falta ${eur(falta(j))}</span></summary><div class="row"><span>Mano de obra (${s.h} h × ${eur(j.rate)})</span><b>${eur(s.h*j.rate)}</b></div><div class="row"><span>Materiales</span><b>${eur(s.m)}</b></div>${s.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}<h2>Día a día</h2>${M.map(l=>`<div class="row"><span>${fecha(l.d)}</span><span class="g">${l.h} h</span></div>${l.m.map(x=>`<div class="mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</div>`).join('')}`).join('')}</details>`}).join('')||'<div class="mute">Apunta horas en el calendario y saldrán aquí.</div>'}`;
 }
+
+function budgetText(b){
+ return [`PRESUPUESTO (sin IVA)`,`Realizado por: ${D.me}`,...memb(),`${b.type}: ${b.name}`,...(b.client?['Cliente: '+b.client]:[]),...(b.addr?[b.addr]:[]),`Fecha: ${fecha(b.created)}`,'',`Mano de obra estimada: ${fh(b.hours)} h × ${eur(b.rate)} = ${eur(b.hours*b.rate)}`,'','Materiales estimados:',...b.mats.map(x=>`- ${x.q} × ${x.n}: ${eur(x.q*x.p)}`),'',`TOTAL ESTIMADO: ${eur(budgetTotal(b))}`,'','Presupuesto orientativo: el importe final dependerá de las horas y materiales reales.',...(b.obs?['','Observaciones:',b.obs]:[])].join('\n');
+}
+function budgets(){
+ return `<div class="box"><b>Nuevo presupuesto (sin IVA)</b>
+ <label for="bn2">Nombre</label><input id="bn2" placeholder="Baño de Ana">
+ <label for="bt">Tipo</label><select id="bt"><option>Trabajo</option><option>Obra</option></select>
+ <label for="br">Precio por hora (€)</label><input id="br" inputmode="decimal">
+ <label for="bh">Horas estimadas</label><input id="bh" inputmode="decimal" placeholder="Ej.: 16">
+ <label for="bc2">Cliente (nombre)</label><input id="bc2">
+ <label for="bp2">Teléfono del cliente (WhatsApp)</label><input id="bp2" type="tel" inputmode="tel">
+ <label for="ba2">Dirección del cliente</label><input id="ba2">
+ <label>Materiales estimados, cantidad y precio por unidad</label><div id="bmats">${matRow()}</div>
+ ${favChips('bud')}
+ <div class="row" style="margin-top:10px"><span class="mute">Total estimado</span><b id="budTotal" class="g" style="font-size:20px"></b></div>
+ <button data-a="budMat">Añadir material</button> <button class="go" data-a="newBudget">Crear presupuesto</button><div id="err" class="mute"></div></div>
+ ${D.budgets.slice().reverse().map(b=>{const j=b.jobId?job(b.jobId):null;return `<div class="box"><div class="row"><b>${esc(b.name)}</b><span class="${j?'mute':'g'}">${j?'Convertido en trabajo':'Pendiente'}</span></div><div class="mute">${b.type} · ${fecha(b.created)}<br>${fh(b.hours)} h a ${eur(b.rate)} · materiales ${eur(b.mats.reduce((a,x)=>a+x.q*x.p,0))}<br><b>Total estimado: ${eur(budgetTotal(b))}</b>${b.client?`<br>Cliente: ${esc(b.client)}`:''}</div>
+ <p><button class="go" data-a="viewBudget" data-id="${b.id}">Ver y enviar</button> ${j?`<button data-a="open" data-id="${j.id}">Abrir trabajo</button>`:`<button class="gold" data-a="convert" data-id="${b.id}">Convertir en trabajo</button>`} <button data-a="delBudget" data-id="${b.id}">${armed==='bud'+b.id?'Pulsa otra vez':'Eliminar'}</button></p></div>`}).join('')||'<div class="box mute">Aún no hay presupuestos. Crea el primero arriba.</div>'}`;
+}
+function budgetViewFn(){
+ const b=D.budgets.find(x=>x.id===budgetView);if(!b){budgetView=null;return budgets()}
+ const j=b.jobId?job(b.jobId):null;
+ return `<button data-a="backBudget">Volver</button><h2>Presupuesto de ${esc(b.name)}</h2>
+ <label for="bc">Cliente (nombre)</label><input id="bc" value="${esc(b.client)}">
+ <label for="ba">Dirección del cliente</label><input id="ba" value="${esc(b.addr)}">
+ <label for="bp">Teléfono del cliente (WhatsApp)</label><input id="bp" type="tel" inputmode="tel" value="${esc(b.phone)}">
+ <label for="bo">Observaciones</label><textarea id="bo" style="height:100px;font-size:16px">${esc(b.obs)}</textarea>
+ <div class="box"><div class="row"><span>Mano de obra estimada, ${fh(b.hours)} h</span><b>${eur(b.hours*b.rate)}</b></div>
+ ${b.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.q*x.p)}</span></div>`).join('')}
+ <div class="total">${eur(budgetTotal(b))}</div><div class="mute" style="text-align:right">Total estimado, sin IVA</div></div>
+ <button class="gold" data-a="shareBudget">Compartir</button> <button class="go" data-a="copyBudget">Copiar presupuesto</button> ${j?`<button data-a="open" data-id="${j.id}">Abrir trabajo</button>`:`<button class="gold" data-a="convert" data-id="${b.id}">Convertir en trabajo</button>`}<div id="out"></div>
+ <p><a data-a="waBudget" href="#" target="_blank" rel="noopener" class="go" style="display:block;text-align:center;padding:14px;border-radius:12px;color:#000;text-decoration:none">Enviar por WhatsApp</a></p>`;
+}
+function liveTotals(){
+ const fhEl=$('fh');
+ if(fhEl&&$('fj')){const j=job($('fj').value);const m=[...document.querySelectorAll('#mats .mat')].reduce((a,r)=>a+num(r.querySelector('.mq').value||1)*num(r.querySelector('.mp').value),0);const el=$('liveTotal');if(el&&j)el.textContent=eur(num(fhEl.value)*j.rate+m);}
+ const bh=$('bh');
+ if(bh){const m=[...document.querySelectorAll('#bmats .mat')].reduce((a,r)=>a+num(r.querySelector('.mq').value||1)*num(r.querySelector('.mp').value),0);const el=$('budTotal');if(el)el.textContent=eur(num(bh.value)*num($('br').value)+m);}
+}
+
 function render(){
- $('v').innerHTML=(saveOk?'':'<div class="box">Este navegador no está guardando los datos.</div>')+(invoice?invoiceView():tab==='cal'?calendar():tab==='jobs'?jobs():summary());
- $('nav').innerHTML=[['cal','Calendario'],['jobs','Trabajos'],['sum','Contabilidad']].map(([k,n])=>`<button data-a="tab" data-id="${k}" class="${tab===k?'on':''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${{cal:'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',jobs:'M3 8h18v12H3zM9 8V4h6v4',sum:'M5 20v-7M12 20V4M19 20v-11'}[k]}"/></svg>${n}</button>`).join('');
+ $('v').innerHTML=(saveOk?'':'<div class="box">Este navegador no está guardando los datos.</div>')+alertsHTML()+(invoice?invoiceView():budgetView?budgetViewFn():tab==='cal'?calendar():tab==='jobs'?jobs():tab==='bud'?budgets():summary());
+ liveTotals();
+ $('nav').innerHTML=[['cal','Calendario'],['jobs','Trabajos'],['bud','Presupuestos'],['sum','Contabilidad']].map(([k,n])=>`<button data-a="tab" data-id="${k}" class="${tab===k?'on':''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${{cal:'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',jobs:'M3 8h18v12H3zM9 8V4h6v4',bud:'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4',sum:'M5 20v-7M12 20V4M19 20v-11'}[k]}"/></svg>${n}</button>`).join('');
 }
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-a]');if(!b)return;
  const a=b.dataset.a,id=b.dataset.id,uid=Date.now().toString(36);
+
+ if(a==='today'){month=new Date();month.setDate(1);day=key(new Date());editing=null;render();return}
+ if(a==='gotoSum'){tab='sum';invoice=budgetView=null;render();scrollTo(0,0);return}
+ if(a==='gotoJobs'){tab='jobs';invoice=budgetView=null;render();scrollTo(0,0);return}
+ if(a==='fav'){const f=D.favMats.find(x=>x.id===id);const box=$(b.dataset.t==='bud'?'bmats':'mats');if(f&&box){box.insertAdjacentHTML('beforeend',matRow({n:f.n,q:1,p:f.p}));liveTotals()}return}
+ if(a==='budMat'){$('bmats').insertAdjacentHTML('beforeend',matRow());return}
+ if(a==='addFav'){const n=$('favn').value.trim(),p=num($('favp').value);if(!n||!p){$('faverr').textContent='Pon el material y su precio (mayor que 0).';return}D.favMats.push({id:uid,n,p});save();render();return}
+ if(a==='delFav'){if(armed==='fav'+id){D.favMats=D.favMats.filter(f=>f.id!==id);armed='';save()}else armed='fav'+id;render();return}
+ if(a==='addPay'||a==='payAll'){
+  const j=job(id),f=falta(j);
+  const amount=a==='payAll'?f:num(document.getElementById('payamt-'+id).value);
+  const date=document.getElementById('paydate-'+id).value||key(new Date());
+  const kind=a==='payAll'?(j.payments.length?'Pago final':'Cobro total'):document.getElementById('paykind-'+id).value;
+  if(!amount||amount<=0){document.getElementById('payerr-'+id).textContent='Escribe el importe cobrado.';return}
+  if(amount>f+0.005){document.getElementById('payerr-'+id).textContent='Ese importe supera lo que falta ('+eur(f)+').';return}
+  j.payments.push({id:uid+Math.random().toString(36).slice(2,6),date,amount:Math.round(amount*100)/100,kind});save();render();return}
+ if(a==='delPay'){const j=job(id);if(armed==='pay'+b.dataset.p){j.payments=j.payments.filter(p=>p.id!==b.dataset.p);armed='';save()}else armed='pay'+b.dataset.p;render();return}
+ if(a==='newBudget'){
+  const name=$('bn2').value.trim(),rate=num($('br').value),hours=num($('bh').value);
+  const mats=[...document.querySelectorAll('#bmats .mat')].map(r=>({n:r.querySelector('.mn').value.trim(),q:num(r.querySelector('.mq').value||1),p:num(r.querySelector('.mp').value)})).filter(x=>x.n||x.p).map(x=>({...x,n:x.n||'Material'}));
+  if(!name||!rate||(!hours&&!mats.length)){$('err').textContent='Pon nombre, precio por hora y horas estimadas o materiales.';return}
+  const cero=mats.find(x=>x.n&&!x.p);
+  if(cero&&warnSave!=='bud'+name){warnSave='bud'+name;$('err').textContent='Ojo: «'+cero.n+'» va a 0 €. Pulsa otra vez si es correcto.';return}
+  warnSave='';
+  D.budgets.push({id:uid,name,type:$('bt').value,rate,hours,mats,client:$('bc2').value.trim(),phone:$('bp2').value.trim(),addr:$('ba2').value.trim(),obs:'',created:key(new Date()),jobId:''});
+  save();render();return}
+ if(a==='viewBudget'){budgetView=id;render();scrollTo(0,0);return}
+ if(a==='backBudget'){budgetView=null;render();return}
+ if(a==='delBudget'){if(armed==='bud'+id){D.budgets=D.budgets.filter(x=>x.id!==id);armed='';save()}else armed='bud'+id;render();return}
+ if(a==='convert'){
+  const bd=D.budgets.find(x=>x.id===id);if(!bd||bd.jobId)return;
+  const j={id:uid,name:bd.name,type:bd.type,rate:bd.rate,done:'',client:bd.client,phone:bd.phone,addr:bd.addr,obs:bd.obs,payments:[],est:{hours:bd.hours,total:Math.round(budgetTotal(bd)*100)/100}};
+  D.jobs.push(j);bd.jobId=j.id;save();act=j.id;tab='cal';budgetView=null;editing=null;render();scrollTo(0,0);return}
+ if(a==='copyBudget'){const bd=D.budgets.find(x=>x.id===budgetView);const x=budgetText(bd);const fb=()=>{$('out').innerHTML='<p class="mute">Mantén pulsado el texto para copiarlo.</p><textarea readonly></textarea>';$('out').querySelector('textarea').value=x};try{navigator.clipboard.writeText(x).then(()=>b.textContent='Copiado ✓',fb)}catch(e){fb()}return}
+ if(a==='shareBudget'){const bd=D.budgets.find(x=>x.id===budgetView);const x=budgetText(bd);if(navigator.share)navigator.share({title:'Presupuesto '+bd.name,text:x}).catch(()=>{});else $('out').innerHTML='<p class="mute">Aquí no se puede compartir. Usa Copiar presupuesto o WhatsApp.</p>';return}
+ if(a==='waBudget'){const bd=D.budgets.find(x=>x.id===budgetView);const n=waNum(bd.phone);if(!n){ev.preventDefault();$('out').innerHTML='<p class="mute">Escribe el teléfono del cliente.</p>';return}b.href='https://wa.me/'+n+'?text='+encodeURIComponent(budgetText(bd));return}
+ if(a==='export'){exportBackup();return}
+ if(a==='importBtn'){$('bkfile').click();return}
  if(a==='mat'){$('mats').insertAdjacentHTML('beforeend',matRow());return}
- if(a==='copy'){const x=invoiceText(job(invoice));const fb=()=>{$('out').innerHTML='<p class="mute">Mantén pulsado el texto para copiarlo.</p><textarea readonly></textarea>';$('out').querySelector('textarea').value=x};try{navigator.clipboard.writeText(x).then(()=>b.textContent='Factura copiada',fb)}catch(e){fb()}return}
+ if(a==='copy'){const x=invoiceText(job(invoice));const fb=()=>{$('out').innerHTML='<p class="mute">Mantén pulsado el texto para copiarlo.</p><textarea readonly></textarea>';$('out').querySelector('textarea').value=x};try{navigator.clipboard.writeText(x).then(()=>b.textContent='Copiado ✓',fb)}catch(e){fb()}return}
  if(a==='deljob'){if(armed==='job'+id){D.jobs=D.jobs.filter(j=>j.id!==id);D.logs=D.logs.filter(l=>l.j!==id);if(filter===id)filter='';if(act===id)act='';editing=null;armed='';save()}else armed='job'+id}
  if(a==='edit'){editing=id;render();$('fj').closest('.box').scrollIntoView();return}
  if(a==='wa'){const j=job(invoice);let n=String(j.phone||'').replace(/\D/g,'').replace(/^00/,'');if(n.length===9)n='34'+n;if(n.length<10){ev.preventDefault();$('out').innerHTML='<p class="mute">Escribe el teléfono del cliente.</p>';return}b.href='https://wa.me/'+n+'?text='+encodeURIComponent(invoiceText(j));return}
- if(a==='open'){act=id;tab='cal';editing=null;armed='';render();scrollTo(0,0);return}
+ if(a==='open'){act=id;tab='cal';editing=null;budgetView=null;armed='';render();scrollTo(0,0);return}
  if(a==='print'){$('pf').innerHTML=printHTML(job(invoice));setTimeout(()=>window.print(),100);return}
  if(a==='rm'){b.parentNode.remove();return}
  if(a==='word'){word(job(invoice));return}
  if(a==='editm'){editing=id;render();const f=document.querySelectorAll('.mn')[b.dataset.i];f.scrollIntoView({block:'center'});f.focus();return}
  if(a==='delm'){const k=id+':'+b.dataset.i;if(armed===k){const l=D.logs.find(l=>l.id===id);l.m.splice(b.dataset.i,1);if(!l.h&&!l.m.length)D.logs=D.logs.filter(x=>x!==l);editing=null;armed='';save()}else armed=k}
- if(a==='tab'){tab=id;invoice=editing=null}
+ if(a==='tab'){tab=id;invoice=editing=budgetView=null}
  if(a==='prev'||a==='next')month.setMonth(month.getMonth()+(a==='next'?1:-1));
  if(a==='day'){day=id;editing=null}
  if(a==='edit')editing=id;
@@ -227,13 +398,19 @@ document.addEventListener('click',ev=>{
   if(!$('fj').value){$('err').textContent='Elige primero el trabajo u obra.';return}
   const m=[...document.querySelectorAll('.mat')].map(r=>({n:r.querySelector('.mn').value.trim(),q:num(r.querySelector('.mq').value||1),p:num(r.querySelector('.mp').value)})).filter(x=>x.n||x.p).map(x=>({...x,n:x.n||'Material'}));
   if(!h&&!m.length){$('err').textContent='Escribe las horas o algún material.';return}
+  const avisos=[];if(h>16)avisos.push(h+' horas en un día es mucho');const cero=m.find(x=>x.n&&!x.p);if(cero)avisos.push('«'+cero.n+'» va a 0 €');
+  const firma=day+$('fj').value+h+JSON.stringify(m);
+  if(avisos.length&&warnSave!==firma){warnSave=firma;$('err').textContent='Ojo: '+avisos.join(' y ')+'. Pulsa Guardar día otra vez si es correcto.';return}
+  warnSave='';
   const l={id:editing||uid,d:day,j:$('fj').value,h,m},i=D.logs.findIndex(x=>x.id===l.id);
   i<0?D.logs.push(l):D.logs[i]=l;editing=null;save();
  }
  if(a==='newJob'){
   const name=$('jn').value.trim(),rate=num($('jr').value);
   if(!name||!rate){$('err').textContent='Pon un nombre y un precio por hora.';return}
-  D.jobs.push({id:uid,name,type:$('jt').value,rate,done:''});save();
+  if(D.jobs.some(j=>j.name.trim().toLowerCase()===name.toLowerCase())&&warnJob!==name.toLowerCase()){warnJob=name.toLowerCase();$('err').textContent='Ya existe un trabajo llamado «'+name+'». Pulsa Crear otra vez si quieres otro igual.';return}
+  warnJob='';
+  D.jobs.push({id:uid,name,type:$('jt').value,rate,done:'',client:$('jc').value.trim(),phone:$('jp').value.trim(),addr:$('ja').value.trim(),payments:[]});save();
  }
  if(a==='invoice'){invoice=id;const j=job(id);j.done=j.done||key(new Date());save();scrollTo(0,0)}
  if(a==='reopen'){job(invoice).done='';invoice=null;save()}
@@ -250,8 +427,28 @@ document.addEventListener('change',e=>{
  if(t.id==='cl'){job(invoice).client=t.value;save()}
  if(t.dataset.biz){D.biz[t.dataset.biz]=t.value;save();hd()}
  if(t.id==='me'){D.me=t.value;save();hd()}
- if(t.id==='ir'){job(invoice).rate=num(t.value);save();render()}
+ if(t.id==='ir'){const j=job(invoice),nv=num(t.value);if(j.done&&nv&&nv!==j.rate&&!confirm('Este trabajo ya está finalizado. Cambiar el precio por hora cambia el total y lo que falta por cobrar. ¿Seguro?')){render();return}if(nv){j.rate=nv;save()}render()}
+ if(t.id==='ca'){job(invoice).addr=t.value;save()}
+ if(t.dataset.favp){const f=D.favMats.find(x=>x.id===t.dataset.favp);if(f&&num(t.value)>0){f.p=num(t.value);save()}render()}
+ const bd=D.budgets.find(x=>x.id===budgetView);
+ if(bd&&t.id==='bc'){bd.client=t.value;save()}
+ if(bd&&t.id==='ba'){bd.addr=t.value;save()}
+ if(bd&&t.id==='bp'){bd.phone=t.value;save()}
+ if(bd&&t.id==='bo'){bd.obs=t.value;save()}
+ if(t.id==='bkfile'&&t.files&&t.files[0]){
+  const file=t.files[0];
+  file.text().then(txt=>{
+   let parsed;try{parsed=JSON.parse(txt)}catch(e){bkMsg='Ese archivo no es una copia válida.';render();return}
+   const data=parsed&&parsed.data?parsed.data:parsed;
+   if(!data||!Array.isArray(data.jobs)||!Array.isArray(data.logs)){bkMsg='Ese archivo no es una copia de Reformas.';render();return}
+   if(!confirm('Importar esta copia sustituye TODOS los datos actuales de la app. ¿Seguro?')){bkMsg='Importación cancelada.';render();return}
+   D=data;migrate();invoice=budgetView=editing=null;act='';filter='';save();
+   bkMsg='Copia importada ✓ Datos recuperados: '+D.jobs.length+' trabajos, '+D.logs.length+' días apuntados.';
+   render();
+  }).catch(()=>{bkMsg='No se pudo leer el archivo.';render()});
+ }
 });
+document.addEventListener('input',liveTotals);
 if(!D.me)D.me='Juan Albar Dasilba';
 D.biz=D.biz||{sub:'Reformas y electricidad'};
 hd();
