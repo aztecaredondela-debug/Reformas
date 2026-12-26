@@ -106,6 +106,8 @@ nav button{font-size:12px;padding:8px 2px}
   • «Haz un presupuesto para el baño» · «Crea un presupuesto de cocina a veinticinco euros la hora, dieciséis horas» (te pregunto los materiales: dicta «dos sacos de cemento» y «ya está» al terminar)<br>
   • «Convierte el presupuesto del baño en trabajo» · «Finaliza el trabajo del baño» · «Termina la cocina»<br>
   • «¿Cómo va el baño?» · «¿Cuánto llevo este mes?»<br>
+  • «Apunta la jornada en el baño» · «Apunta lo de siempre» (aprendo tu tarifa, tus materiales y tu jornada habitual)<br>
+  • «¿Qué has aprendido de mí?» · «Olvida lo aprendido»<br>
   • «Abre presupuestos» · «Ve a contabilidad»<br>
   Hablamos por turnos: si me falta un dato te lo pregunto, y nada se guarda sin que me digas «sí». Al terminar, di «nada más».</div>
  </details>
@@ -113,9 +115,14 @@ nav button{font-size:12px;padding:8px 2px}
 <script>
 const $=id=>document.getElementById(id);
 let D={jobs:[],logs:[],me:''};
-try{D=JSON.parse(localStorage.getItem('obras'))||D}catch(e){}
 let saveOk=true;
-function save(){try{localStorage.setItem('obras',JSON.stringify(D))}catch(e){saveOk=false}}
+try{D=JSON.parse(localStorage.getItem('obras'))||D}catch(e){saveOk=false}
+try{localStorage.setItem('__reformas_test','1');localStorage.removeItem('__reformas_test')}catch(e){saveOk=false}
+function save(){try{localStorage.setItem('obras',JSON.stringify(D));saveOk=true;return true}catch(e){saveOk=false;return false}}
+/* Pide al navegador que no borre los datos por falta de espacio */
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
+let savedFlash=0;
+function marcaGuardado(){savedFlash=Date.now();document.querySelectorAll('.savedMsg').forEach(el=>el.textContent='Guardado en este móvil ✓')}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const num=s=>Math.max(0,parseFloat(String(s).replace(',','.'))||0);
 const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
@@ -135,6 +142,50 @@ const entry=(l,del)=>`<div class="box"><div class="row"><b>${esc(job(l.j).name)}
 const matRow=x=>`<div class="mat"><input class="mn" placeholder="Material" value="${esc(x?.n)}"><input class="mq" inputmode="decimal" placeholder="Cant." value="${x?.q??''}"><input class="mp" inputmode="decimal" placeholder="€/ud" value="${x?.p??''}"><button data-a="rm" aria-label="Borrar material">✕</button></div>`;
 
 
+/* ===== Aprendizaje local: costumbres en este móvil, visibles y borrables ===== */
+const normKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').split(' ').filter(Boolean).map(t=>t.length>3?t.replace(/es$/,'').replace(/s$/,''):t).join(' ');
+const learnVacio=()=>({seeded:true,rates:{},mats:{},days:{},lastJobId:'',lastJobDate:''});
+function learnRate(r){if(!r||r<=0)return;const k=String(Math.round(r*100)/100);D.learn.rates[k]=(D.learn.rates[k]||0)+1}
+function learnDay(h){if(!h||h<=0)return;const k=String(Math.round(h*100)/100);D.learn.days[k]=(D.learn.days[k]||0)+1}
+function learnLastJob(id){if(id){D.learn.lastJobId=id;D.learn.lastJobDate=key(new Date())}}
+function learnMaterial(n,p){
+ if(!n||!p||p<=0)return;
+ const k=normKey(n);if(!k)return;
+ const e=D.learn.mats[k]||{n,p,uses:0};
+ e.n=e.n||n;e.p=Math.round(p*100)/100;e.uses++;
+ D.learn.mats[k]=e;
+ const fav=D.favMats.find(f=>normKey(f.n)===k);
+ if(fav)fav.p=e.p; /* precio corregido: se actualiza el frecuente */
+ else if(e.uses>=2)D.favMats.push({id:'auto'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),n:e.n,p:e.p,auto:true});
+}
+function learnLookup(n){
+ const k=normKey(n),kt=k.split(' ');
+ const exact=D.learn.mats[k];if(exact)return exact;
+ for(const e of Object.values(D.learn.mats)){const et=normKey(e.n).split(' ');
+  if(et.every(t=>kt.includes(t))||kt.every(t=>et.includes(t)))return e}
+ return null;
+}
+const modoDe=obj=>{let best=null;for(const[k,c]of Object.entries(obj||{})){const v=parseFloat(k);if(!best||c>best.c||(c===best.c&&v>best.v))best={v,c}}return best};
+const tarifaHabitual=()=>{const r=parseFloat(D.biz&&D.biz.rate);if(r>0)return r;const m=modoDe(D.learn&&D.learn.rates);return m?m.v:0};
+const jornadaHabitual=()=>{const m=modoDe(D.learn&&D.learn.days);return m&&m.c>=2?m.v:0};
+function siembraAprendizaje(){
+ D.learn=learnVacio();
+ D.jobs.forEach(j=>learnRate(j.rate));
+ D.budgets.forEach(b=>{learnRate(b.rate);b.mats.forEach(x=>learnMaterial(x.n,x.p))});
+ let ult=null;
+ D.logs.slice().sort((a,b)=>a.d.localeCompare(b.d)).forEach(l=>{learnDay(l.h);l.m.forEach(x=>learnMaterial(x.n,x.p));ult=l});
+ if(ult){D.learn.lastJobId=ult.j;D.learn.lastJobDate=ult.d}
+}
+function resumenAprendido(){
+ const partes=[],t=tarifaHabitual(),j=jornadaHabitual();
+ if(t)partes.push(`tu tarifa habitual es ${eur(t)} la hora`);
+ if(j)partes.push(`tu jornada habitual es de ${fh(j)} horas`);
+ const mats=Object.values(D.learn.mats);
+ if(mats.length)partes.push('recuerdo el precio de '+mats.map(e=>`${e.n.toLowerCase()} a ${eur(e.p)}`).join(', '));
+ const ult=job(D.learn.lastJobId);
+ if(ult)partes.push(`tu último trabajo fue «${ult.name}»`);
+ return partes;
+}
 function migrate(){
  D.jobs=Array.isArray(D.jobs)?D.jobs:[];D.logs=Array.isArray(D.logs)?D.logs:[];
  D.budgets=Array.isArray(D.budgets)?D.budgets:[];D.favMats=Array.isArray(D.favMats)?D.favMats:[];
@@ -143,7 +194,10 @@ function migrate(){
     sin personalizar, se limpia (y su actividad por defecto con él). */
  if(D.me==='Juan Albar Dasilba'){D.me='';if(D.biz.sub==='Reformas y electricidad')D.biz.sub='';}
  D.me=D.me||'';
+ D.prefs=D.prefs||{};
  D.jobs.forEach(j=>{j.payments=Array.isArray(j.payments)?j.payments:[]});
+ if(!D.learn||typeof D.learn!=='object')siembraAprendizaje();
+ else{D.learn.rates=D.learn.rates||{};D.learn.mats=D.learn.mats||{};D.learn.days=D.learn.days||{}}
 }
 migrate();save();
 const fh=n=>String(Math.round(n*100)/100).replace('.',',');
@@ -228,11 +282,38 @@ function calendar(){
  ${favChips('cal')}<div class="row" style="margin-top:10px"><span class="mute">Total del día</span><b id="liveTotal" class="g" style="font-size:20px"></b></div><button data-a="mat">Añadir material</button> <button class="go" data-a="saveLog">Guardar día</button><div id="err" class="mute"></div></div>`
  :`<div class="box">${!open.length?'Para apuntar horas, primero crea un trabajo u obra en la pestaña Trabajos.':act?'Este trabajo está finalizado. Reábrelo desde su factura para apuntar horas.':'Elige arriba el trabajo u obra para apuntar horas.'}</div>`}`;
 }
+function welcomeHTML(){
+ if(D.me||D.prefs.welcomeCardClosed)return'';
+ return `<div class="alert"><b>👋 Pon tus datos una vez y quedan guardados en este móvil</b>
+ <div class="mute">Cada persona que se descargue la app pone sus datos una vez en su teléfono y quedan en ese teléfono, sin cuentas: saldrán solos en tu membrete, tus presupuestos y tus facturas, y no tendrás que meterlos siempre.</div>
+ <label for="wme">Nombre o empresa</label><input id="wme" placeholder="Tu nombre o empresa" autocomplete="name">
+ <label for="wsub">Actividad</label><input id="wsub" placeholder="Ej.: Fontanería y reformas">
+ <label for="wtel">Teléfono</label><input id="wtel" type="tel" inputmode="tel" autocomplete="tel">
+ <label for="wmail">Correo</label><input id="wmail" type="email" inputmode="email" autocomplete="email">
+ <label for="wrate">Tu tarifa habitual (€/hora)</label><input id="wrate" inputmode="decimal" placeholder="Ej.: 25">
+ <p><button class="go" data-a="welcomeSave">Guardar mis datos</button> <button data-a="welcomeDismiss">Ahora no</button></p>
+ <div id="werr" class="mute"></div><div class="mute">O toca el micrófono 🎤 y te los pregunto hablando.</div></div>`;
+}
+function learnedHTML(){
+ const t=tarifaHabitual(),j=jornadaHabitual(),mats=Object.values(D.learn.mats),ult=job(D.learn.lastJobId);
+ const hay=t||j||mats.length||ult;
+ return `<div class="box"><b>🧠 Lo que he aprendido</b>
+ <div class="mute">Aprendo de cómo usas la app, solo en este móvil y sin nube. Lo uso para proponerte valores por defecto, y nada se guarda sin que confirmes. Entra también en tu copia de seguridad.</div>
+ ${hay?`<div style="margin-top:8px">
+ ${t?`<div class="row"><span>Tarifa habitual</span><b>${eur(t)}/h</b></div>`:''}
+ ${j?`<div class="row"><span>Jornada habitual</span><b>${fh(j)} h</b></div>`:''}
+ ${ult?`<div class="row"><span>Último trabajo</span><b>${esc(ult.name)}</b></div>`:''}
+ ${mats.length?`<div class="mute" style="margin-top:6px">Precios de materiales que recuerdo:</div>${mats.map(e=>`<div class="row"><span>${esc(e.n)}</span><b>${eur(e.p)}</b></div>`).join('')}`:''}
+ </div>`:'<div class="mute" style="margin-top:6px">Todavía no he aprendido nada: apunta horas y materiales y empezaré a recordar tu tarifa, tu jornada y tus precios.</div>'}
+ <p><button data-a="forgetLearn">${armed==='learn'?'Pulsa otra vez: olvido todo lo aprendido':'Olvidar lo aprendido'}</button></p></div>`;
+}
 function jobs(){
- return `<div class="box"><b>Membrete de la app y la factura</b><label for="me">Nombre o empresa</label><input id="me" placeholder="Tu nombre o empresa" value="${esc(D.me)}">${[['sub','Actividad','Ej.: Fontanería y reformas'],['nif','NIF / DNI',''],['dir','Dirección',''],['tel','Teléfono',''],['mail','Correo','']].map(([k,n,ph])=>`<label for="b${k}">${n}</label><input id="b${k}" data-biz="${k}" placeholder="${ph}" value="${esc(D.biz[k])}">`).join('')}</div><div class="box"><b>Nuevo trabajo u obra</b>
+ return `<div class="box"><b>Membrete de la app y la factura</b><label for="me">Nombre o empresa</label><input id="me" placeholder="Tu nombre o empresa" value="${esc(D.me)}">${[['sub','Actividad','Ej.: Fontanería y reformas'],['nif','NIF / DNI',''],['dir','Dirección',''],['tel','Teléfono',''],['mail','Correo','']].map(([k,n,ph])=>`<label for="b${k}">${n}</label><input id="b${k}" data-biz="${k}" placeholder="${ph}" value="${esc(D.biz[k])}">`).join('')}
+ <label for="brate">Tu tarifa habitual (€/hora)</label><input id="brate" data-biz="rate" inputmode="decimal" placeholder="Ej.: 25" value="${esc(D.biz.rate||'')}">
+ <div class="mute savedMsg" style="margin-top:8px">${D.me?'Guardado en este móvil ✓ — se guarda solo al escribir, sin botón.':''}</div></div><div class="box"><b>Nuevo trabajo u obra</b>
  <label for="jn">Nombre</label><input id="jn" placeholder="Cocina de Ana">
  <label for="jt">Tipo</label><select id="jt"><option>Trabajo</option><option>Obra</option></select>
- <label for="jr">Precio por hora (€)</label><input id="jr" inputmode="decimal">
+ <label for="jr">Precio por hora (€)${tarifaHabitual()?' <span class="g">— tu habitual</span>':''}</label><input id="jr" inputmode="decimal" value="${tarifaHabitual()||''}">
  <label for="jc">Cliente (nombre)</label><input id="jc" placeholder="Ana García">
  <label for="jp">Teléfono del cliente (WhatsApp)</label><input id="jp" type="tel" inputmode="tel">
  <label for="ja">Dirección del cliente</label><input id="ja">
@@ -242,7 +323,8 @@ function jobs(){
  ${D.favMats.map(f=>`<div class="payrow"><span class="grow">${esc(f.n)}</span><input data-favp="${f.id}" inputmode="decimal" value="${f.p}" style="width:90px" aria-label="Precio de ${esc(f.n)}"><span class="mute">€</span><button data-a="delFav" data-id="${f.id}">${armed==='fav'+f.id?'¿Seguro?':'Borrar'}</button></div>`).join('')||'<div class="mute" style="margin-top:6px">Aún no hay ninguno. Añade el primero:</div>'}
  <label for="favn">Material</label><input id="favn" placeholder="Saco de cemento">
  <label for="favp">Precio por unidad (€)</label><input id="favp" inputmode="decimal">
- <p><button class="go" data-a="addFav">Añadir material frecuente</button></p><div id="faverr" class="mute"></div></div>`;
+ <p><button class="go" data-a="addFav">Añadir material frecuente</button></p><div id="faverr" class="mute"></div></div>
+ ${learnedHTML()}`;
 }
 function invoiceText(j){
  const L=D.logs.filter(l=>l.j===j.id),t=totals(L);
@@ -339,7 +421,7 @@ function budgets(){
  return `<div class="box"><b>Nuevo presupuesto (sin IVA)</b>
  <label for="bn2">Nombre</label><input id="bn2" placeholder="Baño de Ana">
  <label for="bt">Tipo</label><select id="bt"><option>Trabajo</option><option>Obra</option></select>
- <label for="br">Precio por hora (€)</label><input id="br" inputmode="decimal">
+ <label for="br">Precio por hora (€)${tarifaHabitual()?' <span class="g">— tu habitual</span>':''}</label><input id="br" inputmode="decimal" value="${tarifaHabitual()||''}">
  <label for="bh">Horas estimadas</label><input id="bh" inputmode="decimal" placeholder="Ej.: 16">
  <label for="bc2">Cliente (nombre)</label><input id="bc2">
  <label for="bp2">Teléfono del cliente (WhatsApp)</label><input id="bp2" type="tel" inputmode="tel">
@@ -373,13 +455,26 @@ function liveTotals(){
 }
 
 function render(){
- $('v').innerHTML=(saveOk?'':'<div class="box">Este navegador no está guardando los datos.</div>')+alertsHTML()+(invoice?invoiceView():budgetView?budgetViewFn():tab==='cal'?calendar():tab==='jobs'?jobs():tab==='bud'?budgets():summary());
+ $('v').innerHTML=(saveOk?'':'<div class="alert2"><b>⚠️ Este navegador no está guardando los datos</b><div>Puede ser el modo privado o que el almacenamiento esté bloqueado: lo que apuntes se perderá al cerrar. Abre la app en una ventana normal para que tus datos queden guardados en este móvil.</div></div>')
+ +(Date.now()-savedFlash<6000?'<div class="alert">Guardado en este móvil ✓</div>':'')
+ +alertsHTML()+((invoice||budgetView)?'':welcomeHTML())+(invoice?invoiceView():budgetView?budgetViewFn():tab==='cal'?calendar():tab==='jobs'?jobs():tab==='bud'?budgets():summary());
  liveTotals();
  $('nav').innerHTML=[['cal','Calendario'],['jobs','Trabajos'],['bud','Presupuestos'],['sum','Contabilidad']].map(([k,n])=>`<button data-a="tab" data-id="${k}" class="${tab===k?'on':''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${{cal:'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',jobs:'M3 8h18v12H3zM9 8V4h6v4',bud:'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4',sum:'M5 20v-7M12 20V4M19 20v-11'}[k]}"/></svg>${n}</button>`).join('');
 }
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-a]');if(!b)return;
  const a=b.dataset.a,id=b.dataset.id,uid=Date.now().toString(36);
+ if(a==='welcomeSave'){
+  const name=$('wme').value.trim();
+  if(!name){$('werr').textContent='Pon al menos tu nombre o el de tu empresa.';return}
+  D.me=name;D.biz.sub=$('wsub').value.trim();D.biz.tel=$('wtel').value.trim();D.biz.mail=$('wmail').value.trim();
+  const r=num($('wrate').value);if(r>0)D.biz.rate=r;
+  D.prefs.welcomeDone=true;save();marcaGuardado();hd();render();return}
+ if(a==='welcomeDismiss'){D.prefs.welcomeCardClosed=true;save();render();return}
+ if(a==='forgetLearn'){
+  if(armed==='learn'){D.learn=learnVacio();D.favMats=D.favMats.filter(f=>!f.auto);armed='';save()}
+  else armed='learn';
+  render();return}
 
  if(a==='today'){month=new Date();month.setDate(1);day=key(new Date());editing=null;render();return}
  if(a==='gotoSum'){tab='sum';invoice=budgetView=null;render();scrollTo(0,0);return}
@@ -405,6 +500,7 @@ document.addEventListener('click',ev=>{
   if(cero&&warnSave!=='bud'+name){warnSave='bud'+name;$('err').textContent='Ojo: «'+cero.n+'» va a 0 €. Pulsa otra vez si es correcto.';return}
   warnSave='';
   D.budgets.push({id:uid,name,type:$('bt').value,rate,hours,mats,client:$('bc2').value.trim(),phone:$('bp2').value.trim(),addr:$('ba2').value.trim(),obs:'',created:key(new Date()),jobId:''});
+  learnRate(rate);mats.forEach(x=>learnMaterial(x.n,x.p));
   save();render();return}
  if(a==='viewBudget'){budgetView=id;render();scrollTo(0,0);return}
  if(a==='backBudget'){budgetView=null;render();return}
@@ -423,7 +519,7 @@ document.addEventListener('click',ev=>{
  if(a==='deljob'){if(armed==='job'+id){D.jobs=D.jobs.filter(j=>j.id!==id);D.logs=D.logs.filter(l=>l.j!==id);if(filter===id)filter='';if(act===id)act='';editing=null;armed='';save()}else armed='job'+id}
  if(a==='edit'){editing=id;render();$('fj').closest('.box').scrollIntoView();return}
  if(a==='wa'){const j=job(invoice);let n=String(j.phone||'').replace(/\D/g,'').replace(/^00/,'');if(n.length===9)n='34'+n;if(n.length<10){ev.preventDefault();$('out').innerHTML='<p class="mute">Escribe el teléfono del cliente.</p>';return}b.href='https://wa.me/'+n+'?text='+encodeURIComponent(invoiceText(j));return}
- if(a==='open'){act=id;tab='cal';editing=null;budgetView=null;armed='';render();scrollTo(0,0);return}
+ if(a==='open'){act=id;tab='cal';editing=null;budgetView=null;armed='';learnLastJob(id);save();render();scrollTo(0,0);return}
  if(a==='print'){$('pf').innerHTML=printHTML(job(invoice));setTimeout(()=>window.print(),100);return}
  if(a==='rm'){b.parentNode.remove();return}
  if(a==='word'){word(job(invoice));return}
@@ -444,14 +540,17 @@ document.addEventListener('click',ev=>{
   if(avisos.length&&warnSave!==firma){warnSave=firma;$('err').textContent='Ojo: '+avisos.join(' y ')+'. Pulsa Guardar día otra vez si es correcto.';return}
   warnSave='';
   const l={id:editing||uid,d:day,j:$('fj').value,h,m},i=D.logs.findIndex(x=>x.id===l.id);
-  i<0?D.logs.push(l):D.logs[i]=l;editing=null;save();
+  i<0?D.logs.push(l):D.logs[i]=l;editing=null;
+  if(i<0)learnDay(h);m.forEach(x=>learnMaterial(x.n,x.p));learnLastJob(l.j);
+  save();
  }
  if(a==='newJob'){
   const name=$('jn').value.trim(),rate=num($('jr').value);
   if(!name||!rate){$('err').textContent='Pon un nombre y un precio por hora.';return}
   if(D.jobs.some(j=>j.name.trim().toLowerCase()===name.toLowerCase())&&warnJob!==name.toLowerCase()){warnJob=name.toLowerCase();$('err').textContent='Ya existe un trabajo llamado «'+name+'». Pulsa Crear otra vez si quieres otro igual.';return}
   warnJob='';
-  D.jobs.push({id:uid,name,type:$('jt').value,rate,done:'',client:$('jc').value.trim(),phone:$('jp').value.trim(),addr:$('ja').value.trim(),payments:[]});save();
+  D.jobs.push({id:uid,name,type:$('jt').value,rate,done:'',client:$('jc').value.trim(),phone:$('jp').value.trim(),addr:$('ja').value.trim(),payments:[]});
+  learnRate(rate);learnLastJob(uid);save();
  }
  if(a==='invoice'){invoice=id;const j=job(id);j.done=j.done||key(new Date());save();scrollTo(0,0)}
  if(a==='reopen'){job(invoice).done='';invoice=null;save()}
@@ -466,11 +565,11 @@ document.addEventListener('change',e=>{
  if(t.id==='ct'){job(invoice).phone=t.value;save()}
  if(t.id==='act'){act=t.value;editing=null;render()}
  if(t.id==='cl'){job(invoice).client=t.value;save()}
- if(t.dataset.biz){D.biz[t.dataset.biz]=t.value;save();hd()}
- if(t.id==='me'){D.me=t.value;save();hd()}
+ if(t.dataset.biz){D.biz[t.dataset.biz]=t.dataset.biz==='rate'?(num(t.value)||''):t.value;save();hd();marcaGuardado()}
+ if(t.id==='me'){D.me=t.value;save();hd();marcaGuardado()}
  if(t.id==='ir'){const j=job(invoice),nv=num(t.value);if(j.done&&nv&&nv!==j.rate&&!confirm('Este trabajo ya está finalizado. Cambiar el precio por hora cambia el total y lo que falta por cobrar. ¿Seguro?')){render();return}if(nv){j.rate=nv;save()}render()}
  if(t.id==='ca'){job(invoice).addr=t.value;save()}
- if(t.dataset.favp){const f=D.favMats.find(x=>x.id===t.dataset.favp);if(f&&num(t.value)>0){f.p=num(t.value);save()}render()}
+ if(t.dataset.favp){const f=D.favMats.find(x=>x.id===t.dataset.favp);if(f&&num(t.value)>0){f.p=num(t.value);const e=D.learn.mats[normKey(f.n)];if(e)e.p=f.p;save()}render()}
  const bd=D.budgets.find(x=>x.id===budgetView);
  if(bd&&t.id==='bc'){bd.client=t.value;save()}
  if(bd&&t.id==='ba'){bd.addr=t.value;save()}
@@ -489,7 +588,12 @@ document.addEventListener('change',e=>{
   }).catch(()=>{bkMsg='No se pudo leer el archivo.';render()});
  }
 });
-document.addEventListener('input',liveTotals);
+document.addEventListener('input',e=>{
+ liveTotals();
+ const t=e.target;
+ if(t.id==='me'){D.me=t.value;save();hd();marcaGuardado()}
+ if(t.dataset&&t.dataset.biz){D.biz[t.dataset.biz]=t.dataset.biz==='rate'?(num(t.value)||''):t.value;save();hd();marcaGuardado()}
+});
 hd();
 render();
 /* ===== Control por voz: conversación hablada ===== */
@@ -569,8 +673,8 @@ const vzCap=s=>s?s.charAt(0).toUpperCase()+s.slice(1):s;
 const vzFechaTxt=k=>k===key(new Date())?'hoy':k===key(new Date(Date.now()-864e5))?'ayer':fecha(k);
 function vzDesc(a){
  const j=a.jobId?job(a.jobId):null;
- if(a.type==='hours')return `apuntar ${fh(a.hours)} h ${vzFechaTxt(a.date)} en «${j.name}»`;
- if(a.type==='material')return `añadir ${fh(a.q)} × ${a.name} a ${eur(a.p)}${a.p?'':' (¡sin precio!)'} ${vzFechaTxt(a.date)} en «${j.name}»`;
+ if(a.type==='hours')return `apuntar ${fh(a.hours)} h${a.habitual?', como siempre,':''} ${vzFechaTxt(a.date)} en «${j.name}»`;
+ if(a.type==='material')return `añadir ${fh(a.q)} × ${a.name} a ${eur(a.p)}${a.aprendido?', como la última vez':''}${a.p?'':' (¡sin precio!)'} ${vzFechaTxt(a.date)} en «${j.name}»`;
  if(a.type==='newJob')return `crear ${a.jobType.toLowerCase()} «${a.name}» a ${eur(a.rate)} la hora`;
  if(a.type==='payment')return `apuntar ${a.kind.toLowerCase()} de ${eur(a.amount)} en «${j.name}» (faltarán ${eur(Math.max(0,falta(j)-a.amount))})`;
  if(a.type==='payAll')return `marcar cobrado todo en «${j.name}» (${eur(falta(j))})`;
@@ -689,13 +793,14 @@ function vzParseMaterial(norm,conTrabajo){
  const nombreCrudo=nombreToks.join(' ');
  const nt=vzClean(nombreCrudo);
  const fav=D.favMats.find(f=>{const ft=vzClean(f.n);return ft.every(t=>nt.includes(t))||nt.every(t=>ft.includes(t))});
- return{q,name:fav?fav.n:vzCap(nombreCrudo),p:precio!==null?precio:(fav?fav.p:null),jobPhrase};
+ const aprendido=precio===null?learnLookup(nombreCrudo):null;
+ return{q,name:fav?fav.n:(aprendido?aprendido.n:vzCap(nombreCrudo)),p:precio!==null?precio:(fav?fav.p:(aprendido?aprendido.p:null)),aprendido:!!aprendido,jobPhrase};
 }
 function vzPrepare(a){
  if(a.type==='budget'){
   VZ.pending=a;
   if(!a.name)return vzDecir('¿Para qué trabajo es el presupuesto?','budgetName');
-  if(a.rate===null||a.rate===undefined)return vzDecir(`¿A qué precio la hora en el presupuesto de «${a.name}»?`,'tarifa');
+  if(a.rate===null||a.rate===undefined){const t=tarifaHabitual();return t?vzDecir(`¿A qué precio la hora: a ${eur(t)}, como siempre?`,'tarifaHabitual'):vzDecir(`¿A qué precio la hora en el presupuesto de «${a.name}»?`,'tarifa')}
   if(a.hours===null||a.hours===undefined)return vzDecir('¿Cuántas horas estimadas?','horas');
   if(!a.matsAsked){
    vzOpen();
@@ -720,15 +825,22 @@ function vzPrepare(a){
   return vzPreguntarTrabajo(a,pendientes,`No encuentro el presupuesto «${a.budgetPhrase}». ¿Cuál de estos es: ${pendientes.map(b=>b.name).join(', ')}?`);
  }
  if(a.type==='newJob'){
-  if(a.rate===null||a.rate===undefined){VZ.pending=a;return vzDecir(`¿A qué precio la hora en «${a.name}»?`,'tarifa')}
+  if(a.rate===null||a.rate===undefined){VZ.pending=a;const t=tarifaHabitual();return t?vzDecir(`¿A qué precio la hora: a ${eur(t)}, como siempre?`,'tarifaHabitual'):vzDecir(`¿A qué precio la hora en «${a.name}»?`,'tarifa')}
   const err=vzValidate(a);if(err){VZ.pending=null;return vzAlgoMas(err)}
   return vzShowConfirm(a);
  }
  if((a.type==='hours')&&(a.hours===null||a.hours===undefined)){VZ.pending=a;return vzDecir('¿Cuántas horas?','horas')}
  if(a.type==='payment'&&(a.amount===null||a.amount===undefined)){VZ.pending=a;return vzDecir(a.kind==='Anticipo'?'¿De cuánto es el anticipo?':'¿Cuánto te han pagado?','importe')}
  if(a.type==='material'&&a.p===null){VZ.pending=a;return vzDecir(`¿A qué precio cada ${a.name.toLowerCase()}?`,'precio')}
+ if(a.jobPhrase&&/^(el |la )?(de siempre|mismo|misma|siempre)$/.test(vzNorm(a.jobPhrase))){
+  const ult=job(D.learn.lastJobId);
+  if(ult){a.jobId=ult.id;const err=vzValidate(a);if(err){VZ.pending=null;return vzAlgoMas(err)}return vzShowConfirm(a)}
+  a.jobPhrase='';
+ }
  if(!a.jobPhrase){VZ.pending=a;const el=D.jobs.filter(j=>(a.type==='hours'||a.type==='material'||a.type==='finish')?!j.done:true);
   if(!el.length){VZ.pending=null;return vzAlgoMas('Todavía no hay trabajos creados. Puedes decir: crea trabajo cocina a veinticinco euros la hora.')}
+  const ult=el.find(j=>j.id===D.learn.lastJobId);
+  if(ult&&el.length>1){VZ.sugerencia=true;return vzPreguntarTrabajo(a,[ult,...el.filter(j=>j!==ult)],`¿En «${ult.name}», como la última vez?`)}
   return vzPreguntarTrabajo(a,el,'¿En qué trabajo?')}
  const cands=vzMatch(a.jobPhrase);
  if(cands.length===1){
@@ -753,20 +865,26 @@ function vzExecute(a){
    if(ex)ex.q=Math.round((ex.q+a.q)*100)/100;else l.m.push({n:a.name,q:a.q,p:a.p});
    res=`Guardado. ${fh(a.q)} por ${a.name} en «${job(a.jobId).name}».`;
   }
+  if(a.type==='hours')learnDay(a.hours);
+  if(a.type==='material')learnMaterial(a.name,a.p);
+  learnLastJob(a.jobId);
   act=a.jobId;day=a.date;const d0=new Date(a.date+'T12:00');month=new Date(d0.getFullYear(),d0.getMonth(),1);
  }
  if(a.type==='newJob'){
   D.jobs.push({id:uid,name:a.name,type:a.jobType,rate:a.rate,done:'',client:'',phone:'',addr:'',payments:[]});
+  learnRate(a.rate);learnLastJob(uid);
   res=`Guardado. Trabajo «${a.name}» creado a ${eur(a.rate)} la hora.`;
  }
  if(a.type==='payment'||a.type==='payAll'){
   const j=job(a.jobId),amount=a.type==='payAll'?falta(j):a.amount;
   j.payments.push({id:uid,date:key(new Date()),amount:Math.round(amount*100)/100,kind:a.type==='payAll'?(j.payments.length?'Pago final':'Cobro total'):a.kind});
+  learnLastJob(j.id);
   res=falta(j)<=0.005?`Guardado. «${j.name}» está cobrado del todo.`:`Guardado. En «${j.name}» faltan ${eur(falta(j))}.`;
  }
  if(a.type==='budget'){
   const b={id:uid,name:a.name,type:a.jobType||'Trabajo',rate:a.rate,hours:a.hours,mats:a.mats,client:'',phone:'',addr:'',obs:'',created:key(new Date()),jobId:''};
-  D.budgets.push(b);tab='bud';budgetView=null;invoice=editing=null;
+  D.budgets.push(b);learnRate(b.rate);b.mats.forEach(x=>learnMaterial(x.n,x.p));
+  tab='bud';budgetView=null;invoice=editing=null;
   save();render();
   $('vozConf').style.display='none';$('vozConf').innerHTML='';
   VZ.pending={type:'verPresupuesto',budgetId:b.id};VZ.reintentos=0;
@@ -775,11 +893,11 @@ function vzExecute(a){
  if(a.type==='convert'){
   const bd=D.budgets.find(x=>x.id===a.budgetId);
   const j={id:uid,name:bd.name,type:bd.type,rate:bd.rate,done:'',client:bd.client,phone:bd.phone,addr:bd.addr,obs:bd.obs,payments:[],est:{hours:bd.hours,total:Math.round(budgetTotal(bd)*100)/100}};
-  D.jobs.push(j);bd.jobId=j.id;act=j.id;tab='cal';budgetView=invoice=editing=null;
+  D.jobs.push(j);bd.jobId=j.id;learnLastJob(j.id);act=j.id;tab='cal';budgetView=invoice=editing=null;
   res=`Guardado. El presupuesto «${bd.name}» ya es un trabajo, a ${eur(j.rate)} la hora. Te lo dejo abierto en el calendario para apuntar horas.`;
  }
  if(a.type==='finish'){
-  const j=job(a.jobId);j.done=key(new Date());
+  const j=job(a.jobId);j.done=key(new Date());learnLastJob(j.id);
   save();render();
   $('vozConf').style.display='none';$('vozConf').innerHTML='';
   VZ.pending={type:'verResumen',jobId:j.id};VZ.reintentos=0;
@@ -845,14 +963,76 @@ function vzProcesar(raw,fuente){
  if(fuente==='texto')VZ.modo='texto';
  vzSub('user',raw);
  VZ.sinResp=0;
- const exp=VZ.expect;
+ let exp=VZ.expect;
+ if(exp==='datosOferta'){
+  if(VZ_SI.test(norm)){VZ.pending={type:'datos',nombre:'',sub:'',tel:'',mail:'',rate:0};return vzDecir('Perfecto. ¿Cómo te llamas o cómo se llama tu empresa?','datoNombre')}
+  if(VZ_NO.test(norm)){D.prefs.voiceDataDeclined=true;save();return vzDecir('Vale, no te lo vuelvo a preguntar. Puedes meterlos cuando quieras en la tarjeta de la pantalla o en Trabajos. ¿Qué quieres apuntar?','comando')}
+  /* si en vez de responder da un comando, no insistimos más */
+  D.prefs.voiceDataDeclined=true;save();VZ.expect=null;exp=null;
+ }
+ if(exp&&exp.startsWith('dato')&&VZ.pending&&VZ.pending.type==='datos'){
+  const d=VZ.pending,crudo=String(raw).trim(),salta=/^(no|nada|saltar|salta|paso|ninguno|ninguna)$/.test(norm);
+  if(/^(cancela|cancelar|dejalo)$/.test(norm)){VZ.pending=null;D.prefs.voiceDataDeclined=true;save();return vzAlgoMas('Vale, lo dejo. Tus datos los puedes meter en la tarjeta de la pantalla.')}
+  if(exp==='datoNombre'){
+   if(salta||!crudo)return vzDecir('¿Cómo te llamas o cómo se llama tu empresa?','datoNombre');
+   d.nombre=crudo.replace(/^(me llamo|soy|mi empresa es|la empresa es)\s+/i,'').trim();
+   return vzDecir(`Encantada, ${d.nombre.split(' ')[0]}. ¿Cuál es tu actividad? Por ejemplo «fontanería y reformas». O di «nada» para saltarla.`,'datoActividad');
+  }
+  if(exp==='datoActividad'){d.sub=salta?'':vzCap(crudo);return vzDecir('¿Tu teléfono? Dime los dígitos seguidos, o «nada» para saltarlo.','datoTelefono')}
+  if(exp==='datoTelefono'){
+   if(!salta){const dig=crudo.replace(/\D/g,'');if(dig.length<9)return vzDecir('Ese teléfono me parece corto. Dime los nueve dígitos seguidos, o «nada» para saltarlo.','datoTelefono');d.tel=dig}
+   return vzDecir('¿Tu correo? Dilo despacio, con «arroba» y «punto», o di «nada».','datoCorreo');
+  }
+  if(exp==='datoCorreo'){
+   if(!salta){const mail=norm.replace(/\s*arroba\s*/g,'@').replace(/\s*punto\s*/g,'.').replace(/\s+/g,'');
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail))return vzDecir('No me ha quedado claro el correo. Repítelo con «arroba» y «punto», o di «nada».','datoCorreo');d.mail=mail}
+   return vzDecir('Y tu tarifa habitual, ¿a cuánto cobras la hora? O di «nada».','datoTarifa');
+  }
+  if(exp==='datoTarifa'){
+   if(!salta){const v=vzPrecioRespuesta(norm);if(!v)return vzDecir('¿A cuánto la hora? Dime por ejemplo «veinticinco».','datoTarifa');d.rate=v}
+   const resumen=[d.nombre,d.sub,d.tel&&'teléfono '+d.tel,d.mail,d.rate&&eur(d.rate)+' la hora'].filter(Boolean).join(', ');
+   return vzDecir(`Te dejo guardados estos datos por defecto: ${resumen}. ¿Lo guardo?`,'datoConfirm');
+  }
+  if(exp==='datoConfirm'){
+   if(VZ_SI.test(norm)){
+    D.me=d.nombre;D.biz.sub=d.sub;D.biz.tel=d.tel;D.biz.mail=d.mail;if(d.rate)D.biz.rate=d.rate;
+    D.prefs.welcomeDone=true;VZ.pending=null;save();marcaGuardado();hd();render();
+    return vzAlgoMas(`Guardado, ${d.nombre.split(' ')[0]}. Tus datos quedan por defecto en este móvil y saldrán solos en presupuestos y facturas.`);
+   }
+   if(VZ_NO.test(norm)){VZ.pending=null;return vzAlgoMas('Vale, no guardo nada.')}
+   return vzDecir('¿Lo guardo? Di «sí» o «no».','datoConfirm');
+  }
+ }
+ if(exp==='tarifaHabitual'&&VZ.pending){
+  if(VZ_SI.test(norm)){VZ.pending.rate=tarifaHabitual();return vzPrepare(VZ.pending)}
+  if(norm==='no')return vzDecir('¿A qué precio la hora entonces?','tarifa');
+  if(VZ_NO.test(norm)){VZ.pending=null;return vzAlgoMas('Vale, lo dejo.')}
+  const v=vzPrecioRespuesta(norm);
+  if(v){VZ.pending.rate=v;return vzPrepare(VZ.pending)}
+  return vzDecir(`¿A ${eur(tarifaHabitual())} la hora, como siempre? Di «sí», o dime otro precio.`,'tarifaHabitual');
+ }
+ if(exp==='olvidarConfirm'){
+  if(VZ_SI.test(norm)){D.learn=learnVacio();D.favMats=D.favMats.filter(f=>!f.auto);save();render();return vzAlgoMas('Olvidado. Empiezo de cero: iré aprendiendo otra vez de lo que apuntes.')}
+  if(VZ_NO.test(norm))return vzAlgoMas('Vale, sigo recordando tus costumbres.');
+  return vzDecir('¿Olvido todo lo aprendido? Di «sí» o «no».','olvidarConfirm');
+ }
  if(exp==='confirmacion'&&VZ.pending){
   if(VZ_SI.test(norm)){const a=VZ.pending;VZ.pending=null;VZ.expect=null;return vzExecute(a)}
   if(VZ_NO.test(norm)){VZ.pending=null;$('vozConf').style.display='none';return vzAlgoMas('Vale, no guardo nada.')}
   return vzDecir('¿Lo guardo? Di «sí» o «no».','confirmacion');
  }
  if(exp==='trabajo'&&VZ.pending){
-  if(VZ_NO.test(norm)){VZ.pending=null;$('vozConf').style.display='none';return vzAlgoMas('Vale, lo dejo.')}
+  if(VZ.sugerencia&&VZ_SI.test(norm)){
+   const a=VZ.pending,elegido=VZ.candidatos[0];VZ.sugerencia=false;VZ.candidatos=[];
+   a.jobId=elegido.id;a.jobPhrase=elegido.name;
+   const err=vzValidate(a);if(err){VZ.pending=null;$('vozConf').style.display='none';return vzAlgoMas(err)}
+   return vzShowConfirm(a);
+  }
+  if(VZ.sugerencia&&norm==='no'){
+   VZ.sugerencia=false;
+   return vzPreguntarTrabajo(VZ.pending,VZ.candidatos,`¿En cuál entonces: ${VZ.candidatos.map(j=>j.name).join(', ')}?`);
+  }
+  if(VZ_NO.test(norm)){VZ.pending=null;VZ.sugerencia=false;$('vozConf').style.display='none';return vzAlgoMas('Vale, lo dejo.')}
   let elegido=null;
   if(/\b(primer|primera|primero)\b/.test(norm))elegido=VZ.candidatos[0];
   else if(/\b(segund|segunda|segundo)\b/.test(norm))elegido=VZ.candidatos[1];
@@ -879,7 +1059,7 @@ function vzProcesar(raw,fuente){
   const m=vzParseMaterial(norm,false);
   if(!m)return vzDecir('No te he entendido el material. Dime por ejemplo «tres tubos a cuatro euros», o «ya está».','budgetMats');
   if(m.p===null){VZ.pending.matPendiente=m;return vzDecir(`¿A qué precio cada ${m.name.toLowerCase()}?`,'budgetMatPrice')}
-  VZ.pending.mats.push({n:m.name,q:m.q,p:m.p});
+  VZ.pending.mats.push({n:m.name,q:m.q,p:m.p,aprendido:m.aprendido});
   return vzPrepare(VZ.pending);
  }
  if(exp==='budgetMatPrice'&&VZ.pending){
@@ -931,6 +1111,21 @@ function vzProcesar(raw,fuente){
  VZ.expect=null;
  const toks=vzToks(norm);
  const date=/antes de ayer/.test(norm)?key(new Date(Date.now()-2*864e5)):/\bayer\b/.test(norm)?key(new Date(Date.now()-864e5)):key(new Date());
+ if(/que has aprendido|que sabes de mi|que recuerdas de mi/.test(norm)){
+  VZ.reintentos=0;
+  const p=resumenAprendido();
+  return vzAlgoMas(p.length?`He aprendido esto de ti: ${p.join('; ')}. Todo está en la pestaña Trabajos, en «Lo que he aprendido», y puedes borrarlo cuando quieras.`:'Todavía no he aprendido nada de ti. Apunta horas y materiales y empezaré a recordar tu tarifa, tu jornada y tus precios.');
+ }
+ if(/olvida lo aprendido|borra lo aprendido|olvida todo lo que has aprendido/.test(norm)){
+  VZ.reintentos=0;
+  if(!resumenAprendido().length)return vzAlgoMas('Todavía no he aprendido nada, así que no hay nada que olvidar.');
+  return vzDecir('¿Olvido todo lo aprendido: tarifa, jornada y precios de materiales? Tus trabajos y datos no se tocan.','olvidarConfirm');
+ }
+ if(/\b(jornada|lo de siempre)\b/.test(norm)&&/^(apunta|anota|registra|pon|mete|hoy|ayer)\b/.test(norm)){
+  VZ.reintentos=0;
+  const jh=jornadaHabitual();
+  return vzPrepare({type:'hours',hours:jh||null,habitual:!!jh,date,jobPhrase:vzJobPhrase(norm)});
+ }
  if((/^cuanto|^quien me debe|como va|que tal va/.test(norm))&&vzQuery(norm))return;
  if(VZ_NO.test(norm))return vzTerminar('Perfecto. Hasta luego.');
  if(/presupuesto/.test(norm)&&/\b(convierte|convertir|pasa|pasar)\b/.test(norm)){
@@ -1010,7 +1205,7 @@ function vzProcesar(raw,fuente){
   const m=vzParseMaterial(norm,true);
   if(!m)return vzNoEntendido();
   VZ.reintentos=0;
-  return vzPrepare({type:'material',q:m.q,name:m.name,p:m.p,date,jobPhrase:m.jobPhrase});
+  return vzPrepare({type:'material',q:m.q,name:m.name,p:m.p,aprendido:m.aprendido,date,jobPhrase:m.jobPhrase});
  }
  vzNoEntendido();
 }
@@ -1019,7 +1214,7 @@ function vzSinRespuesta(){
  if(!VZ.expect||VZ.modo!=='voz')return;
  VZ.sinResp++;
  if(VZ.sinResp<2){
-  const preguntas={comando:'¿Sigues ahí? Dime qué quieres apuntar.',confirmacion:'¿Lo guardo? Di «sí» o «no».',trabajo:'¿En qué trabajo?',horas:'¿Cuántas horas?',precio:'¿A qué precio?',tarifa:'¿A qué precio la hora?',importe:'¿Cuánto?',algoMas:'¿Algo más?',detalle:'¿Quieres que te diga cuáles?',budgetName:'¿Para qué trabajo es el presupuesto?',budgetMats:'¿Añadimos materiales? Dime uno o «ya está».',budgetMatPrice:'¿A qué precio?',verPresupuesto:'¿Te lo muestro para enviarlo?',verResumen:'¿Quieres ver el resumen?'};
+  const preguntas={comando:'¿Sigues ahí? Dime qué quieres apuntar.',confirmacion:'¿Lo guardo? Di «sí» o «no».',trabajo:'¿En qué trabajo?',horas:'¿Cuántas horas?',precio:'¿A qué precio?',tarifa:'¿A qué precio la hora?',importe:'¿Cuánto?',algoMas:'¿Algo más?',detalle:'¿Quieres que te diga cuáles?',budgetName:'¿Para qué trabajo es el presupuesto?',budgetMats:'¿Añadimos materiales? Dime uno o «ya está».',budgetMatPrice:'¿A qué precio?',verPresupuesto:'¿Te lo muestro para enviarlo?',verResumen:'¿Quieres ver el resumen?',datosOferta:'¿Sigues ahí? ¿Quieres que te pregunte tus datos para dejarlos guardados?',datoNombre:'¿Cómo te llamas?',datoActividad:'¿Cuál es tu actividad?',datoTelefono:'¿Tu teléfono?',datoCorreo:'¿Tu correo?',datoTarifa:'¿A cuánto cobras la hora?',datoConfirm:'¿Lo guardo? Di «sí» o «no».',tarifaHabitual:'¿A tu tarifa habitual, como siempre?',olvidarConfirm:'¿Olvido todo lo aprendido?'};
   vzDecir(preguntas[VZ.expect]||'¿Sigues ahí?',VZ.expect);
  }else{
   VZ.sinResp=0;
@@ -1072,7 +1267,10 @@ function vzSaludar(){
   vzDecir('Hola. Este navegador no deja hablarle a la app, pero escríbeme aquí abajo y te respondo igual. ¿Qué quieres apuntar?','comando');
   return;
  }
- vzDecir('Hola. ¿Qué quieres apuntar?','comando');
+ const pila=D.me?D.me.trim().split(' ')[0]:'';
+ if(!D.me&&!D.prefs.voiceDataDeclined)
+  return vzDecir('Hola. Todavía no tengo tus datos guardados. ¿Quieres que te los pregunte ahora para dejarlos por defecto en este móvil y no meterlos siempre?','datosOferta');
+ vzDecir(pila?`Hola, ${pila}. ¿Qué quieres apuntar?`:'Hola. ¿Qué quieres apuntar?','comando');
 }
 function vzMuteBtn(){$('vozMute').textContent=VZ.muted?'🔇':'🔊';$('vozMute').setAttribute('aria-label',VZ.muted?'Activar la voz de la app':'Silenciar la voz de la app')}
 vzMuteBtn();
