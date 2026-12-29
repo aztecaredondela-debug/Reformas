@@ -82,19 +82,23 @@ body.voz-abierta #vozFab{display:none}
 #vozPanel details{margin-top:10px;margin-right:78px;color:var(--mute);font-size:14px}
 #vozPanel summary{color:var(--gold);cursor:pointer;padding:6px 0}
 @media print{#vozFab,#vozPanel{display:none!important}}
+#clavePantalla{position:fixed;inset:0;z-index:100;background:radial-gradient(circle at 50% -80px,#3b2f0c,#000 340px) #000;overflow:auto;padding:18px 14px calc(18px + env(safe-area-inset-bottom,0px));display:none}
+.claveCaja{max-width:460px;margin:auto;background:linear-gradient(160deg,#1c1a12,#0e0e0a);border:1px solid #4a3f1c;border-radius:18px;padding:18px;box-shadow:0 8px 24px #0008}
+@media print{#clavePantalla{display:none!important}}
 </style>
 </head>
 <body>
 <main>
 <header>
 <svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="Reformas"><path d="M4 30 32 7l28 23M11 27v30h42V27" fill="none" stroke="#d4af37" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 42 15 35 20 31h9v-2h5v12h-5v-2h-3l1 15h-7l1-15-4-1z" fill="#d4af37"/><path d="M41 29 33 43h6l-3 12 14-17h-7l4-9z" fill="#2fbf71"/></svg>
-<div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div></div>
+<div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div><div class="mute" style="font-size:12px">Versión 9 · clave de acceso 🔐</div></div>
 </header>
 <div id="v"></div>
 </main>
 <div id="pf"></div>
 <nav id="nav"></nav>
 <button id="vozFab" data-v="mic" aria-label="Hablar: control por voz">🎤</button>
+<div id="clavePantalla" role="dialog" aria-label="Clave de acceso"></div>
 <div id="vozPanel" role="dialog" aria-label="Control por voz">
  <div class="row vozCabecera"><b style="color:var(--gold);font-size:18px">🎤 Control por voz</b><span><button data-v="mute" id="vozMute" aria-label="Silenciar la voz de respuesta">🔊</button> <button data-v="close" class="vozSalir" aria-label="Salir de la conversación">✕ Salir</button></span></div>
  <div id="vozEstado" style="margin-top:8px">Toca el micrófono y hablamos: te saludo y me dices qué quieres apuntar.</div>
@@ -123,9 +127,557 @@ body.voz-abierta #vozFab{display:none}
 const $=id=>document.getElementById(id);
 let D={jobs:[],logs:[],me:''};
 let saveOk=true;
-try{D=JSON.parse(localStorage.getItem('obras'))||D}catch(e){saveOk=false}
 try{localStorage.setItem('__reformas_test','1');localStorage.removeItem('__reformas_test')}catch(e){saveOk=false}
-function save(){try{localStorage.setItem('obras',JSON.stringify(D));saveOk=true;return true}catch(e){saveOk=false;return false}}
+function save(){
+ if(typeof SEC!=='undefined'&&SEC.vault){
+  if(!SEC.unlocked||!SEC.key)return false; /* bloqueado: jamás sobrescribir */
+  secGuardarCifrado();return true;
+ }
+ try{localStorage.setItem('obras',JSON.stringify(D));saveOk=true;return true}catch(e){saveOk=false;return false}
+}
+
+
+/* ===== Clave de acceso personal, código de recuperación y cifrado =====
+   Cada usuario crea SU clave en su móvil; no hay ninguna clave escrita en
+   el código ni correo de recuperación (sin servidor sería falso: nadie
+   podría comprobar que el correo es suyo). Los datos se cifran con una
+   clave de datos aleatoria (AES-GCM) que va envuelta dos veces: con la
+   clave del usuario y con su código de recuperación (PBKDF2-SHA256,
+   600.000 vueltas, sal aleatoria en cada envoltura). Ni la clave ni el
+   código se guardan en claro en ningún sitio; solo viven en memoria
+   mientras la libreta está abierta. */
+const SEC={vault:null,unlocked:false,key:null,attempts:0,waitUntil:0,
+ saveChain:Promise.resolve(),lastActivity:Date.now(),hiddenAt:0,msg:'',
+ ui:{mode:'setup',kind:'pin',step:1,pin1:'',pin2:'',restoreData:null,
+     pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''},
+ recovery:null};
+try{SEC.vault=JSON.parse(localStorage.getItem('reformasBoveda'))||null}catch(e){SEC.vault=null}
+const secBloqueada=()=>!!SEC.vault&&!SEC.unlocked;
+const secHayCripto=()=>!!(window.crypto&&crypto.subtle&&crypto.getRandomValues);
+const secDVacio=()=>({jobs:[],logs:[],me:'',biz:{},budgets:[],favMats:[],prefs:{},lastExport:'',learn:(typeof learnVacio==='function'?learnVacio():{seeded:true,rates:{},mats:{},days:{},lastJobId:'',lastJobDate:'',exprs:[]})});
+const secB64=b=>{let s='';const u=new Uint8Array(b);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+const secUnB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+/* Código de recuperación: 6 grupos de 4, alfabeto de 32 sin ambiguos
+   (sin I, L, O, U): 24 caracteres ≈ 120 bits, imposible de adivinar. */
+const SEC_ALFABETO='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function secGenerarCodigo(){
+ const bytes=crypto.getRandomValues(new Uint8Array(24));
+ const chars=[...bytes].map(b=>SEC_ALFABETO[b%32]).join('');
+ return chars.match(/.{4}/g).join('-');
+}
+const secNormCodigo=s=>String(s||'').toUpperCase().replace(/[^0-9A-Z]/g,'')
+ .replace(/O/g,'0').replace(/[IL]/g,'1').replace(/U/g,'V');
+async function secDerivar(secreto,salt,iter){
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(secreto),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+const secImportarDEK=raw=>crypto.subtle.importKey('raw',raw,{name:'AES-GCM',length:256},true,['encrypt','decrypt']);
+async function secEnvolver(dekRaw,secreto){
+ const salt=crypto.getRandomValues(new Uint8Array(16));
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const iter=600000;
+ const kek=await secDerivar(secreto,salt,iter);
+ const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},kek,dekRaw);
+ return{salt:secB64(salt),iter,iv:secB64(iv),ct:secB64(ct)};
+}
+async function secDesenvolver(secreto,wrap){
+ const kek=await secDerivar(secreto,secUnB64(wrap.salt),wrap.iter||600000);
+ const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:secUnB64(wrap.iv)},kek,secUnB64(wrap.ct));
+ return new Uint8Array(raw);
+}
+async function secCifrarDatos(dek,datos){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},dek,new TextEncoder().encode(JSON.stringify(datos)));
+ return{iv:secB64(iv),ct:secB64(ct)};
+}
+async function secDescifrarDatos(dek,vault){
+ const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:secUnB64(vault.iv)},dek,secUnB64(vault.ct));
+ return JSON.parse(new TextDecoder().decode(pt));
+}
+async function secConstruirBoveda(clave,kind,datos,codigo,dekExistente){
+ const dekRaw=dekExistente?new Uint8Array(await crypto.subtle.exportKey('raw',dekExistente))
+  :crypto.getRandomValues(new Uint8Array(32));
+ const dek=await secImportarDEK(dekRaw);
+ const wrapPass=Object.assign({kind},await secEnvolver(dekRaw,clave));
+ const wrapRec=await secEnvolver(dekRaw,secNormCodigo(codigo));
+ const cifrado=await secCifrarDatos(dek,datos);
+ return{vault:Object.assign({v:2,kind,wraps:{pass:wrapPass,rec:wrapRec}},cifrado),dek};
+}
+async function secAbrirBoveda(secreto,vault,via){
+ const wrap=vault.wraps[via];
+ const dekRaw=await secDesenvolver(via==='rec'?secNormCodigo(secreto):secreto,wrap);
+ const dek=await secImportarDEK(dekRaw);
+ const datos=await secDescifrarDatos(dek,vault);
+ return{datos,dek};
+}
+function secResumen(d){
+ d=d||{};
+ const jobs=Array.isArray(d.jobs)?d.jobs:[],logs=Array.isArray(d.logs)?d.logs:[];
+ const budgets=Array.isArray(d.budgets)?d.budgets:[];
+ return{trabajos:jobs.length,dias:logs.length,presupuestos:budgets.length,
+  materiales:Array.isArray(d.favMats)?d.favMats.length:0,
+  cobros:jobs.reduce((a,j)=>a+((j.payments||[]).length),0),
+  cobrado:Math.round(jobs.reduce((a,j)=>a+(j.payments||[]).reduce((x,p)=>x+(p.amount||0),0),0)*100)/100,
+  horas:Math.round(logs.reduce((a,l)=>a+(l.h||0),0)*100)/100,
+  matsDia:Math.round(logs.reduce((a,l)=>a+(l.m||[]).reduce((x,m)=>x+(m.q||0)*(m.p||0),0),0)*100)/100,
+  presupTotal:Math.round(budgets.reduce((a,b)=>a+(b.hours||0)*(b.rate||0)+(b.mats||[]).reduce((x,m)=>x+(m.q||0)*(m.p||0),0),0)*100)/100};
+}
+const secMismoResumen=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function secGuardarCifrado(){
+ const foto=JSON.stringify(D);
+ SEC.saveChain=SEC.saveChain.then(async()=>{
+  if(!SEC.vault||!SEC.unlocked||!SEC.key)return;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},SEC.key,new TextEncoder().encode(foto));
+  const vault=Object.assign({},SEC.vault,{iv:secB64(iv),ct:secB64(ct)});
+  localStorage.setItem('reformasBoveda',JSON.stringify(vault));
+  SEC.vault=vault;saveOk=true;
+ }).catch(()=>{saveOk=false});
+ return SEC.saveChain;
+}
+const secFlush=()=>SEC.saveChain;
+function secPinObvio(pin){
+ if(['2580','0852','0852','1234','4321','0123','3210'].includes(pin))return true;
+ const d=[...pin].map(Number);
+ if(d.every(x=>x===d[0]))return true; /* 111111 */
+ const difs=d.slice(1).map((x,i)=>(x-d[i]+10)%10);
+ if(difs.every(x=>x===1)||difs.every(x=>x===9))return true; /* 123456, 654321 */
+ if(difs.every(x=>x===difs[0]))return true; /* 135790, 246802 */
+ for(let n=1;n<=pin.length/2;n++){
+  if(pin.length%n===0&&pin===pin.slice(0,n).repeat(pin.length/n))return true; /* 121212, 123123 */
+ }
+ return false;
+}
+function secValidarClave(clave,kind){
+ if(kind==='pin'){
+  if(!/^\d{4}$/.test(clave))return'El PIN tiene que tener exactamente 4 números.';
+  if(secPinObvio(clave))return'Ese PIN es demasiado fácil de adivinar (como 1234, 1111 o 2580). Elige otro que solo tú sepas, y que no sea tu año de nacimiento.';
+ }else if(!clave||clave.length<8)return'La contraseña tiene que tener al menos 8 caracteres.';
+ return'';
+}
+const secEspera=()=>Math.ceil((SEC.waitUntil-Date.now())/1000);
+function secFalloIntento(que){
+ SEC.attempts++;
+ if(SEC.attempts<3)return new Error(que+' incorrecto. No se ha borrado nada. Prueba otra vez, con calma.');
+ const seg=[5,15,30,60][Math.min(SEC.attempts-3,3)];
+ SEC.waitUntil=Date.now()+seg*1000;
+ return new Error(que+' incorrecto. No se ha borrado nada. Espera '+seg+' segundos y prueba otra vez, con calma.');
+}
+/* Escribir una bóveda nueva sin perder nada: se escribe, se relee y se
+   abre con la clave Y con el código comprobando conteos/totales y el
+   contenido entero; si algo falla se restaura la bóveda anterior (o se
+   retira la nueva) y los datos originales quedan intactos. */
+async function secEscribirBovedaVerificada(vault,clave,codigo,datos){
+ const antes=secResumen(datos),foto=JSON.stringify(datos);
+ const anterior=localStorage.getItem('reformasBoveda');
+ let escrito=false;
+ try{
+  localStorage.setItem('reformasBoveda',JSON.stringify(vault));escrito=true;
+  const releida=JSON.parse(localStorage.getItem('reformasBoveda'));
+  const porClave=await secAbrirBoveda(clave,releida,'pass');
+  const porCodigo=await secAbrirBoveda(codigo,releida,'rec');
+  if(!secMismoResumen(antes,secResumen(porClave.datos))||JSON.stringify(porClave.datos)!==foto
+   ||!secMismoResumen(antes,secResumen(porCodigo.datos))||JSON.stringify(porCodigo.datos)!==foto)
+   throw new Error('La comprobación no coincidió');
+  return releida;
+ }catch(e){
+  if(escrito){try{anterior?localStorage.setItem('reformasBoveda',anterior):localStorage.removeItem('reformasBoveda')}catch(x){}}
+  throw e;
+ }
+}
+/* Crear la clave cifrando `datos`. CERO pérdida: solo tras verificar la
+   bóveda por las dos vías se retira el claro de 'obras'. */
+async function secCrearClave(clave,kind,datos,codigo){
+ const err=secValidarClave(clave,kind);if(err)throw new Error(err);
+ if(!secHayCripto())throw new Error('Este navegador no permite cifrar aquí. Abre la app en Chrome o Safari actualizado, en su dirección https, y vuelve a intentarlo. Tus datos siguen como estaban.');
+ codigo=codigo||secGenerarCodigo();
+ try{
+  const{vault,dek}=await secConstruirBoveda(clave,kind,datos,codigo,null);
+  const releida=await secEscribirBovedaVerificada(vault,clave,codigo,datos);
+  try{localStorage.removeItem('obras')}catch(e){}
+  try{localStorage.removeItem('reformasClaveAplazada')}catch(e){}
+  SEC.vault=releida;SEC.key=dek;SEC.unlocked=true;SEC.attempts=0;SEC.waitUntil=0;
+  SEC.lastActivity=Date.now();SEC.recovery=null;
+  secOcultar();hd();render();
+  return{resumen:secResumen(datos),codigo};
+ }catch(e){
+  throw new Error('No se ha podido crear la clave ('+(e&&e.message?e.message:e)+'). No has perdido nada: tus datos siguen como estaban, sin clave. Vuelve a intentarlo.');
+ }
+}
+async function secDesbloquear(clave){
+ if(!SEC.vault)throw new Error('No hay clave creada en este móvil.');
+ const espera=secEspera();
+ if(espera>0)throw new Error('Espera '+espera+' segundos antes de volver a intentarlo.');
+ try{
+  const{datos,dek}=await secAbrirBoveda(clave,SEC.vault,'pass');
+  D=datos;migrate();
+  SEC.key=dek;SEC.unlocked=true;SEC.attempts=0;SEC.waitUntil=0;SEC.lastActivity=Date.now();
+  try{localStorage.removeItem('obras')}catch(e){}
+  secOcultar();hd();render();
+  return true;
+ }catch(e){throw secFalloIntento('Clave')}
+}
+/* Olvidé mi clave: el código abre la bóveda en memoria; después se pone
+   clave nueva y código nuevo, y el código usado deja de valer. */
+async function secRecuperarConCodigo(codigo){
+ if(!SEC.vault)throw new Error('No hay clave creada en este móvil.');
+ const espera=secEspera();
+ if(espera>0)throw new Error('Espera '+espera+' segundos antes de volver a intentarlo.');
+ try{
+  const{datos,dek}=await secAbrirBoveda(codigo,SEC.vault,'rec');
+  SEC.recovery={datos,dek};SEC.attempts=0;SEC.waitUntil=0;
+  return secResumen(datos);
+ }catch(e){throw secFalloIntento('Código de recuperación')}
+}
+async function secCompletarRecuperacion(nuevaClave,kind,nuevoCodigo){
+ if(!SEC.recovery)throw new Error('Primero mete tu código de recuperación.');
+ const err=secValidarClave(nuevaClave,kind);if(err)throw new Error(err);
+ nuevoCodigo=nuevoCodigo||secGenerarCodigo();
+ const datos=SEC.recovery.datos;
+ try{
+  const{vault,dek}=await secConstruirBoveda(nuevaClave,kind,datos,nuevoCodigo,SEC.recovery.dek);
+  const releida=await secEscribirBovedaVerificada(vault,nuevaClave,nuevoCodigo,datos);
+  D=datos;migrate();
+  SEC.vault=releida;SEC.key=dek;SEC.unlocked=true;SEC.recovery=null;
+  SEC.attempts=0;SEC.waitUntil=0;SEC.lastActivity=Date.now();
+  try{localStorage.removeItem('obras')}catch(e){}
+  secOcultar();hd();render();
+  return{resumen:secResumen(datos),codigo:nuevoCodigo};
+ }catch(e){
+  throw new Error('No se ha podido terminar la recuperación ('+(e&&e.message?e.message:e)+'). Tu libreta sigue cerrada como estaba: vuelve a intentarlo con tu código.');
+ }
+}
+async function secVerificarClave(actual){
+ await secDesenvolver(actual,SEC.vault.wraps.pass);
+}
+async function secBloquear(){
+ if(!SEC.vault)return;
+ await secFlush();
+ SEC.key=null;SEC.unlocked=false;SEC.recovery=null;D=secDVacio();
+ try{if(typeof vzCerrar==='function')vzCerrar(null)}catch(e){}
+ const chat=$('vozChat');if(chat)chat.innerHTML='';
+ const panel=$('vozPanel');if(panel)panel.classList.remove('abierto');
+ document.body.classList.remove('voz-abierta');
+ const pf=$('pf');if(pf)pf.innerHTML='';
+ SEC.ui={mode:'unlock',kind:SEC.vault.kind||'pass',step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
+ SEC.msg='';
+ hd();render();
+}
+/* Cambiar la clave sabiendo la actual: solo se reenvuelve la clave de
+   datos con la nueva; el código de recuperación sigue valiendo igual. */
+async function secCambiarClave(actual,nueva,kind){
+ const err=secValidarClave(nueva,kind);if(err)throw new Error(err);
+ if(!SEC.vault||!SEC.unlocked)throw new Error('Primero abre tu libreta con tu clave actual.');
+ await secVerificarClave(actual).catch(()=>{throw new Error('La clave actual no es correcta. No se ha cambiado nada.')});
+ const antes=secResumen(D),foto=JSON.stringify(D);
+ const anterior=localStorage.getItem('reformasBoveda');
+ try{
+  const dekRaw=new Uint8Array(await crypto.subtle.exportKey('raw',SEC.key));
+  const wrapPass=Object.assign({kind},await secEnvolver(dekRaw,nueva));
+  const vault=Object.assign({},SEC.vault,{kind,wraps:Object.assign({},SEC.vault.wraps,{pass:wrapPass})});
+  localStorage.setItem('reformasBoveda',JSON.stringify(vault));
+  const releida=JSON.parse(localStorage.getItem('reformasBoveda'));
+  const{datos:recuperados}=await secAbrirBoveda(nueva,releida,'pass');
+  if(!secMismoResumen(antes,secResumen(recuperados))||JSON.stringify(recuperados)!==foto)
+   throw new Error('La comprobación no coincidió');
+  SEC.vault=releida;SEC.lastActivity=Date.now();
+  return true;
+ }catch(e){
+  try{if(anterior)localStorage.setItem('reformasBoveda',anterior)}catch(x){}
+  throw new Error('No se ha podido cambiar la clave ('+(e&&e.message?e.message:e)+'). Sigues con tu clave de antes, tu código de recuperación sigue valiendo y no has perdido ningún dato.');
+ }
+}
+/* Regenerar el código pidiendo la clave actual: el anterior deja de valer. */
+async function secRegenerarCodigo(actual,nuevoCodigo){
+ if(!SEC.vault||!SEC.unlocked)throw new Error('Primero abre tu libreta con tu clave.');
+ await secVerificarClave(actual).catch(()=>{throw new Error('La clave actual no es correcta. Tu código de recuperación sigue siendo el de antes.')});
+ nuevoCodigo=nuevoCodigo||secGenerarCodigo();
+ const antes=secResumen(D),foto=JSON.stringify(D);
+ const anterior=localStorage.getItem('reformasBoveda');
+ try{
+  const dekRaw=new Uint8Array(await crypto.subtle.exportKey('raw',SEC.key));
+  const wrapRec=await secEnvolver(dekRaw,secNormCodigo(nuevoCodigo));
+  const vault=Object.assign({},SEC.vault,{wraps:Object.assign({},SEC.vault.wraps,{rec:wrapRec})});
+  localStorage.setItem('reformasBoveda',JSON.stringify(vault));
+  const releida=JSON.parse(localStorage.getItem('reformasBoveda'));
+  const{datos:recuperados}=await secAbrirBoveda(nuevoCodigo,releida,'rec');
+  if(!secMismoResumen(antes,secResumen(recuperados))||JSON.stringify(recuperados)!==foto)
+   throw new Error('La comprobación no coincidió');
+  SEC.vault=releida;SEC.lastActivity=Date.now();
+  return nuevoCodigo;
+ }catch(e){
+  try{if(anterior)localStorage.setItem('reformasBoveda',anterior)}catch(x){}
+  throw new Error('No se ha podido generar un código nuevo ('+(e&&e.message?e.message:e)+'). Tu código de antes sigue valiendo.');
+ }
+}
+function secAplazada(){
+ try{const t=parseInt(localStorage.getItem('reformasClaveAplazada')||'0',10);
+  return t&&Date.now()-t<7*864e5}catch(e){return false}
+}
+function secOcultar(){const o=$('clavePantalla');if(o)o.style.display='none'}
+function secPinPad(campo){
+ const pin=SEC.ui[campo]||'';
+ return `<div style="font-size:30px;letter-spacing:8px;text-align:center;min-height:42px" aria-label="${pin.length} números escritos">${'●'.repeat(pin.length)||'<span class="mute" style="font-size:16px;letter-spacing:0">Escribe tu PIN</span>'}</div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:300px;margin:12px auto">
+ ${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(n=>n===''?' <span></span>':`<button data-sec="pin" data-d="${n}" style="font-size:26px;padding:18px 0" aria-label="${n==='⌫'?'Borrar último número':n}">${n}</button>`).join('')}
+ </div>`;
+}
+function secRender(){
+ const o=$('clavePantalla');if(!o)return;
+ const fab=$('vozFab'),u=SEC.ui;
+ if(u.mode==='none'&&(!SEC.vault||SEC.unlocked)){secOcultar();if(fab)fab.style.display='';return}
+ if(SEC.vault&&SEC.unlocked&&u.mode!=='showCode'){secOcultar();if(fab)fab.style.display='';return}
+ if(!SEC.vault&&!['setup','restoreSetup','showCode'].includes(u.mode)){secOcultar();if(fab)fab.style.display='';return}
+ if(fab)fab.style.display='none';
+ o.style.display='block';
+ const msg=SEC.msg?`<div class="alert2" role="alert">${esc(SEC.msg)}</div>`:'';
+ const cab=`<div style="text-align:center;margin-bottom:8px"><div style="font-size:44px">🔐</div>
+  <h1 style="font-size:28px">Reformas</h1><div class="mute">Versión 9 · clave de acceso</div></div>`;
+ /* Mostrar el código de recuperación una vez, con confirmación */
+ if(u.mode==='showCode'){
+  const grupos=u.pendingCode.split('-');
+  const titulo={create:'Guarda tu código de recuperación',restore:'Guarda tu código de recuperación',
+   recover:'Tu código nuevo de recuperación',regen:'Tu código nuevo de recuperación'}[u.codeContext]||'Guarda tu código de recuperación';
+  o.innerHTML=`<div class="claveCaja">${cab}
+   <h2 style="border:0;text-align:center">${titulo}</h2>
+   <p>Si un día olvidas tu clave, este código es la forma de volver a entrar sin perder nada. Se muestra <b>solo esta vez</b>: envíatelo a tu propio WhatsApp o correo, o apúntalo en un papel guardado en casa. No lo dejes en una foto suelta del móvil.</p>
+   ${msg}
+   <div id="secCodigo" style="font-size:26px;font-weight:800;letter-spacing:2px;text-align:center;background:#080806;border:2px dashed var(--gold);border-radius:14px;padding:16px 8px;word-break:break-all">${esc(u.pendingCode)}</div>
+   <p class="row" style="gap:8px"><button class="gold" data-sec="copyCode" style="flex:1">📋 Copiar código</button>
+   <button data-sec="shareCode" style="flex:1">Compartir</button></p>
+   <label style="display:flex;gap:10px;align-items:flex-start;color:var(--text);font-size:16px">
+    <input type="checkbox" id="secCodeSaved" style="width:24px;height:24px;flex:none">
+    <span>Ya lo he guardado fuera de esta pantalla (WhatsApp, correo o papel).</span></label>
+   <label for="secCodeGroup">Para comprobarlo, escribe el segundo grupo del código (${grupos[1]?grupos[1].length:4} caracteres)</label>
+   <input id="secCodeGroup" autocomplete="off" autocapitalize="characters" placeholder="Ej.: ${'X'.repeat(grupos[1]?grupos[1].length:4)}" style="text-transform:uppercase">
+   <p><button class="go" data-sec="codeDone" style="width:100%;font-size:19px;padding:16px">Lo tengo guardado, terminar</button></p>
+   <p class="mute">Si pierdes la clave <b>y</b> este código, solo tu copia de seguridad exportada podrá salvar tus datos. Por eso conviene exportarla de vez en cuando y guardarla bien.</p>
+  </div>`;
+  return;
+ }
+ /* Olvidé mi clave: meter el código */
+ if(SEC.vault&&!SEC.unlocked&&u.mode==='recover'){
+  o.innerHTML=`<div class="claveCaja">${cab}
+   <h2 style="border:0;text-align:center">¿Olvidaste tu clave?</h2>
+   <p class="mute">Escribe tu código de recuperación, el que guardaste al crear la clave. Con él pondrás una clave nueva y tu libreta seguirá intacta, sin perder ningún dato.</p>
+   ${msg}
+   <label for="secRecCode">Tu código de recuperación</label>
+   <input id="secRecCode" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" style="text-transform:uppercase">
+   <p><button class="go" data-sec="recover" style="width:100%;font-size:19px;padding:16px">Recuperar mi libreta</button></p>
+   <p class="mute">Al terminar te daré un código nuevo: el que uses ahora dejará de valer. Y si también perdiste el código, la única salida es restaurar tu copia de seguridad exportada.</p>
+   <p><button data-sec="backUnlock" style="width:100%">Volver a escribir mi clave</button></p>
+   <p><button data-sec="restore" style="width:100%">Restaurar desde mi copia de seguridad</button></p>
+  </div>`;
+  const inp=$('secRecCode');if(inp)inp.focus();
+  return;
+ }
+ if(SEC.vault&&!SEC.unlocked&&u.mode!=='restoreSetup'&&u.mode!=='recoverNewPass'){
+  const esPin=(SEC.vault.kind==='pin');
+  o.innerHTML=`<div class="claveCaja">${cab}
+   <h2 style="border:0;text-align:center">Tu libreta está cerrada</h2>
+   <p class="mute" style="text-align:center">Escribe tu ${esPin?'PIN':'clave'} para abrirla. Solo tú la sabes: no está escrita en ningún sitio de la app.</p>
+   ${msg}
+   ${esPin?secPinPad('pin1'):`<label for="secClave">Tu clave</label>
+    <input id="secClave" type="password" autocomplete="current-password" placeholder="Tu clave">`}
+   <p><button class="go" data-sec="unlock" style="width:100%;font-size:19px;padding:16px">Abrir mi libreta</button></p>
+   <p><button data-sec="forgot" style="width:100%">¿Olvidaste tu clave? Usa tu código de recuperación</button></p>
+   <p class="mute">No hay recuperación por correo: esta app no tiene servidor que pueda comprobar que el correo es tuyo, y un correo sin comprobar dejaría entrar a cualquiera. Tu código de recuperación es tu llave de repuesto.</p>
+  </div>`;
+  const inp=$('secClave');if(inp)inp.focus();
+  return;
+ }
+ /* Crear clave (primera vez, restaurando copia o tras recuperar) */
+ const restaurando=u.mode==='restoreSetup',recuperando=u.mode==='recoverNewPass';
+ const datos=restaurando&&u.restoreData?u.restoreData:(recuperando&&SEC.recovery?SEC.recovery.datos:D);
+ const r=secResumen(datos);
+ const hayDatos=r.trabajos||r.dias||r.presupuestos;
+ o.innerHTML=`<div class="claveCaja">${cab}
+  <h2 style="border:0;text-align:center">${recuperando?'Pon tu PIN nuevo':restaurando?'Pon un PIN nuevo a tu copia':'Crea tu PIN de acceso'}</h2>
+  <p>${recuperando?'Tu código ha funcionado y tu libreta está intacta. Pon un PIN nuevo y te daré un código de recuperación nuevo: el que acabas de usar dejará de valer.'
+   :restaurando?'Vas a restaurar tu copia de seguridad. Ponle un PIN: quedará cifrado con él y sustituirá a la libreta cerrada de este móvil. Te daré también un código de recuperación.'
+   :'Solo tú podrás abrir tu libreta en este móvil. Tus datos quedarán <b>cifrados</b> con tu PIN: aunque alguien coja el móvil o mire los archivos de la app, sin tu PIN no verá nada. Y te daré un código de recuperación por si un día lo olvidas.'}</p>
+  ${hayDatos?`<div class="alert">Tienes guardados <b>${r.trabajos} trabajos, ${r.dias} días apuntados y ${r.presupuestos} presupuestos</b>. Se cifran sin perder ninguno: la app comprueba que todo sigue ahí antes de dar el paso.</div>`:''}
+  ${msg}
+  <p class="mute" style="text-align:center">${u.step===1?'Elige tu PIN de 4 números. Que no sea tu año de nacimiento ni algo como 1234 o 1111.':'Repite el mismo PIN para confirmarlo'}</p>
+  ${secPinPad(u.step===1?'pin1':'pin2')}
+  <div class="alert2"><b>⚠️ Guarda también tu código de recuperación.</b> Te lo mostraré al terminar, una sola vez. Si olvidas el PIN, con el código vuelves a entrar. Si pierdes las dos cosas, solo tu copia de seguridad exportada podrá salvar tus datos.</div>
+  ${!restaurando&&!recuperando&&hayDatos?`<p><button data-sec="exportFirst" style="width:100%">💾 Primero exportar mi copia de seguridad</button></p>
+  <p class="mute">La copia exportada va <b>sin cifrar</b>: guárdala donde solo tú puedas verla (tu correo, tu Drive).</p>`:''}
+  <p><button class="go" data-sec="create" style="width:100%;font-size:19px;padding:16px">${u.kind==='pin'&&u.step===1?'Seguir':'Crear mi PIN'}</button></p>
+  ${restaurando?`<p><button data-sec="cancelRestore" style="width:100%">Cancelar y volver</button></p>`
+   :recuperando?`<p><button data-sec="cancelRecover" style="width:100%">Cancelar</button></p>`
+   :`<p><button data-sec="later" style="width:100%">Ahora no</button></p>
+     <p class="mute" style="text-align:center">Si eliges «ahora no», tu libreta seguirá sin clave y te lo recordaré dentro de una semana. Podrás crearla cuando quieras en Contabilidad → Clave de acceso, con su código de recuperación.</p>`}
+ </div>`;
+}
+function secMostrarSetup(restoreData){
+ SEC.ui={mode:restoreData?'restoreSetup':'setup',kind:'pin',step:1,pin1:'',pin2:'',restoreData:restoreData||null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
+ SEC.msg='';secRender();
+}
+function securityHTML(){
+ if(SEC.vault)return `<div class="box"><b>🔐 Clave de acceso</b>
+  <div class="mute">Tu libreta está cifrada con tu PIN. Sin él no se ve ningún dato. Se cierra sola tras 5 minutos sin tocarla o 2 minutos en segundo plano. Si olvidas el PIN, entras con tu código de recuperación.</div>
+  <p><button class="gold" data-a="secLock">🔒 Bloquear ahora</button></p>
+  <details><summary style="color:var(--gold);cursor:pointer;padding:6px 0">Cambiar mi PIN</summary>
+   <label for="secActual">PIN actual</label><input id="secActual" type="password" inputmode="numeric" autocomplete="current-password">
+   <label for="secNueva1">PIN nuevo (4 números, que no sea tu año de nacimiento ni 1234)</label><input id="secNueva1" type="password" inputmode="numeric" autocomplete="new-password">
+   <label for="secNueva2">Repítelo igual</label><input id="secNueva2" type="password" inputmode="numeric" autocomplete="new-password">
+   <p><button class="go" data-a="secChange">Cambiar el PIN</button></p>
+   <div class="mute">Al cambiarlo, tu libreta se vuelve a cifrar con el nuevo sin perder ningún dato, y <b>tu código de recuperación sigue valiendo igual</b>.</div>
+  </details>
+  <details><summary style="color:var(--gold);cursor:pointer;padding:6px 0">Generar un código de recuperación nuevo</summary>
+   <div class="mute">Si crees que alguien ha visto tu código, genera otro: el anterior dejará de valer en cuanto confirmes el nuevo.</div>
+   <label for="secActualRec">Tu PIN actual</label><input id="secActualRec" type="password" inputmode="numeric" autocomplete="current-password">
+   <p><button class="go" data-a="secRegen">Generar código nuevo</button></p>
+  </details>
+  <div id="secMsg" class="mute">${esc(SEC.msg)}</div></div>`;
+ return `<div class="box"><b>🔐 Clave de acceso</b>
+  <div class="mute">Todavía no tienes PIN: cualquiera que coja este móvil puede ver tu libreta. Crea el tuyo y tus datos quedarán cifrados, sin perder ninguno. Te daré un código de recuperación por si lo olvidas.</div>
+  <p><button class="go" data-a="secSetup">Crear mi PIN</button></p></div>`;
+}
+function secInit(){
+ if(SEC.vault){SEC.ui={mode:'unlock',kind:SEC.vault.kind||'pass',step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};secRender()}
+ else if(!secAplazada())secMostrarSetup(null);
+ else secOcultar();
+ const toca=()=>{SEC.lastActivity=Date.now()};
+ ['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,toca,{passive:true}));
+ setInterval(()=>{
+  if(SEC.vault&&SEC.unlocked&&Date.now()-SEC.lastActivity>5*60*1000)secBloquear();
+ },15000);
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)SEC.hiddenAt=Date.now();
+  else if(SEC.vault&&SEC.unlocked&&SEC.hiddenAt&&Date.now()-SEC.hiddenAt>2*60*1000)secBloquear();
+  SEC.hiddenAt=0;
+ });
+}
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest&&ev.target.closest('[data-sec]');if(!b)return;
+ const a=b.dataset.sec,u=SEC.ui;
+ if(a==='kind'){u.kind=b.dataset.d;u.step=1;u.pin1='';u.pin2='';SEC.msg='';secRender();return}
+ if(a==='pin'){
+  if(SEC.busy)return;
+  const campo=(SEC.vault&&!SEC.unlocked&&!['restoreSetup','recoverNewPass'].includes(u.mode))?'pin1':(u.step===1?'pin1':'pin2');
+  if(b.dataset.d==='⌫')u[campo]=(u[campo]||'').slice(0,-1);
+  else if((u[campo]||'').length<4)u[campo]=(u[campo]||'')+b.dataset.d;
+  secRender();
+  if(SEC.vault&&!SEC.unlocked&&u.mode==='unlock'&&SEC.vault.kind==='pin'&&(u.pin1||'').length===4){
+   const btn=document.querySelector('[data-sec="unlock"]');if(btn)btn.click();
+  }
+  return;
+ }
+ if(a==='later'){
+  try{localStorage.setItem('reformasClaveAplazada',String(Date.now()))}catch(e){}
+  u.mode='none';SEC.msg='';secOcultar();
+  const fab=$('vozFab');if(fab)fab.style.display='';
+  render();return;
+ }
+ if(a==='exportFirst'){await exportBackup();SEC.msg='Copia exportada ✓ Guárdala fuera del móvil. Ahora crea tu PIN.';secRender();return}
+ if(a==='forgot'){u.mode='recover';SEC.msg='';secRender();return}
+ if(a==='backUnlock'){u.mode='unlock';SEC.msg='';secRender();return}
+ if(a==='cancelRecover'){SEC.recovery=null;u.mode='unlock';SEC.msg='';secRender();return}
+ if(a==='recover'){
+  if(SEC.busy)return;SEC.busy=true;
+  const codigo=$('secRecCode')?$('secRecCode').value:'';
+  try{
+   await secRecuperarConCodigo(codigo);
+   u.mode='recoverNewPass';u.kind='pin';u.step=1;u.pin1='';u.pin2='';SEC.msg='';secRender();
+  }catch(e){SEC.msg=e.message;secRender()}
+  SEC.busy=false;
+  return;
+ }
+ if(a==='copyCode'){
+  try{await navigator.clipboard.writeText(u.pendingCode);SEC.msg='Código copiado ✓ Pégalo en tu WhatsApp o correo y envíatelo a ti mismo.'}
+  catch(e){SEC.msg='No se pudo copiar solo: mantén pulsado el código para copiarlo a mano.'}
+  secRender();return;
+ }
+ if(a==='shareCode'){
+  const texto='Mi código de recuperación de Reformas: '+u.pendingCode;
+  try{
+   if(navigator.share)await navigator.share({title:'Código de recuperación de Reformas',text:texto});
+   else{await navigator.clipboard.writeText(texto);SEC.msg='Código copiado ✓ Pégalo en tu WhatsApp o correo y envíatelo a ti mismo.';secRender()}
+  }catch(e){/* compartir cancelado: no pasa nada */}
+  return;
+ }
+ if(a==='codeDone'){
+  const grupos=u.pendingCode.split('-');
+  const escrito=secNormCodigo($('secCodeGroup')?$('secCodeGroup').value:'');
+  if(!$('secCodeSaved')||!$('secCodeSaved').checked){
+   SEC.msg='Marca la casilla cuando lo hayas guardado fuera de esta pantalla.';secRender();return;
+  }
+  if(escrito!==secNormCodigo(grupos[1]||'')){
+   SEC.msg='El segundo grupo no coincide con el código de arriba. Míralo donde lo hayas guardado y escríbelo igual.';secRender();return;
+  }
+  try{
+   if(u.codeContext==='regen'){
+    await secRegenerarCodigo(u.pendingActual,u.pendingCode);
+    SEC.ui={mode:'none',kind:u.kind,step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
+    SEC.msg='Código de recuperación nuevo guardado ✓ El anterior ya no vale.';
+    secOcultar();const fab=$('vozFab');if(fab)fab.style.display='';render();return;
+   }
+   if(u.codeContext==='recover'){
+    await secCompletarRecuperacion(u.pendingPass,u.pendingKind,u.pendingCode);
+   }else{
+    const restaurando=u.codeContext==='restore';
+    const datos=restaurando?u.restoreData:D;
+    await secCrearClave(u.pendingPass,u.pendingKind,datos,u.pendingCode);
+    if(restaurando){D=datos;migrate()}
+   }
+   SEC.ui={mode:'none',kind:u.pendingKind,step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
+   SEC.msg='';secOcultar();const fab=$('vozFab');if(fab)fab.style.display='';
+   hd();render();
+   alert('🔐 Listo. Tu libreta está cifrada, no se ha perdido ningún dato y tienes tu código de recuperación guardado. La próxima vez que abras la app te pedirá tu clave.');
+  }catch(e){SEC.msg=e.message;secRender()}
+  return;
+ }
+ if(a==='restore'){
+  const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
+  inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;
+   f.text().then(txt=>{
+    let parsed;try{parsed=JSON.parse(txt)}catch(e){SEC.msg='Ese archivo no es una copia válida.';secRender();return}
+    const data=parsed&&parsed.data?parsed.data:parsed;
+    if(!data||!Array.isArray(data.jobs)||!Array.isArray(data.logs)){SEC.msg='Ese archivo no es una copia de Reformas.';secRender();return}
+    if(!confirm('Restaurar esta copia sustituye la libreta cerrada de este móvil. ¿Seguro?'))return;
+    secMostrarSetup(data);
+   }).catch(()=>{SEC.msg='No se pudo leer el archivo.';secRender()})};
+  inp.click();return;
+ }
+ if(a==='cancelRestore'){SEC.ui={mode:'unlock',kind:SEC.vault?SEC.vault.kind:'pass',step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};SEC.msg='';secRender();return}
+ if(a==='unlock'){
+  if(SEC.busy)return;SEC.busy=true;
+  const clave=SEC.vault&&SEC.vault.kind==='pin'?u.pin1:($('secClave')?$('secClave').value:'');
+  try{await secDesbloquear(clave);u.pin1='';SEC.msg=''}
+  catch(e){SEC.msg=e.message;u.pin1='';secRender()}
+  SEC.busy=false;
+  return;
+ }
+ if(a==='create'){
+  if(u.kind==='pin'&&u.step===1){
+   const err=secValidarClave(u.pin1,'pin');
+   if(err){SEC.msg=err;secRender();return}
+   u.step=2;SEC.msg='';secRender();return;
+  }
+  const c1=u.kind==='pin'?u.pin1:($('secClave1')?$('secClave1').value:'');
+  const c2=u.kind==='pin'?u.pin2:($('secClave2')?$('secClave2').value:'');
+  const err=secValidarClave(c1,u.kind);
+  if(err){SEC.msg=err;secRender();return}
+  if(c1!==c2){SEC.msg='Las dos claves no coinciden. Escríbelas otra vez, iguales.';u.step=1;u.pin1='';u.pin2='';secRender();return}
+  /* Primero el código de recuperación, guardado y confirmado; el
+     cifrado se hace al terminar, para no dejar a nadie sin código. */
+  u.pendingPass=c1;u.pendingKind=u.kind;
+  u.codeContext=u.mode==='restoreSetup'?'restore':u.mode==='recoverNewPass'?'recover':'create';
+  u.pendingCode=secGenerarCodigo();
+  u.mode='showCode';SEC.msg='';secRender();
+  return;
+ }
+});
+document.addEventListener('keydown',ev=>{
+ if(ev.key!=='Enter')return;
+ const o=$('clavePantalla');if(!o||o.style.display==='none')return;
+ if(ev.target&&ev.target.id==='secClave'){const b=o.querySelector('[data-sec="unlock"]');if(b)b.click()}
+ if(ev.target&&ev.target.id==='secRecCode'){const b=o.querySelector('[data-sec="recover"]');if(b)b.click()}
+});
+
+if(!SEC.vault){try{D=JSON.parse(localStorage.getItem('obras'))||D}catch(e){saveOk=false}}
 /* Pide al navegador que no borre los datos por falta de espacio */
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
 let savedFlash=0;
@@ -216,7 +768,7 @@ function migrate(){
    .map(e=>({f:limpiaExpr(e&&e.f),intent:e&&e.intent}))
    .filter(e=>e.f&&VZ_INTENT_LBL[e.intent]&&!vistas.has(e.f)&&(vistas.add(e.f),true));}
 }
-migrate();save();
+if(!SEC.vault){migrate();save()}
 const fh=n=>String(Math.round(n*100)/100).replace('.',',');
 const jobTotal=j=>{const t=totals(D.logs.filter(l=>l.j===j.id));return t.h*j.rate+t.m};
 const paid=j=>j.payments.reduce((a,p)=>a+p.amount,0);
@@ -254,7 +806,7 @@ const paySummaryHTML=j=>`<div class="box"><div class="row"><span>Cobrado</span><
 const favChips=tgt=>D.favMats.length?`<div class="mute" style="margin-top:8px">Materiales frecuentes (un toque):</div><div>${D.favMats.map(f=>`<button class="chip" data-a="fav" data-id="${f.id}" data-t="${tgt}">${esc(f.n)} · ${eur(f.p)}</button>`).join('')}</div>`:'';
 function backupHTML(){
  const dias=D.lastExport?daysSince(D.lastExport):null;
- return `<div class="box"><b>Copia de seguridad</b><div class="mute">${D.lastExport?`Última copia: ${fecha(D.lastExport)} (hace ${dias} días).`:'Todavía no has hecho ninguna copia.'} Exporta el archivo y guárdalo fuera del móvil (tu WhatsApp, correo o Drive).</div>
+ return `<div class="box"><b>Copia de seguridad</b><div class="mute">La copia exportada va <b>sin cifrar</b> aunque tu libreta tenga clave: guárdala donde solo tú puedas verla. ${D.lastExport?`Última copia: ${fecha(D.lastExport)} (hace ${dias} días).`:'Todavía no has hecho ninguna copia.'} Exporta el archivo y guárdalo fuera del móvil (tu WhatsApp, correo o Drive).</div>
  <p><button class="go" data-a="export">Exportar copia</button> <button data-a="importBtn">Importar copia</button></p>
  <input type="file" id="bkfile" accept=".json,application/json" style="display:none"><div id="bkmsg" class="mute">${esc(bkMsg)}</div></div>`;
 }
@@ -264,16 +816,19 @@ function alertsHTML(){
  if(od.length)h+=`<div class="${od.some(j=>overdue(j)>15)?'alert2':'alert'}"><b>💶 Cobros pendientes</b>${od.map(j=>`<div class="payrow"><span class="grow">${esc(j.name)}: faltan <b>${eur(falta(j))}</b> (finalizado hace ${overdue(j)} días)</span>${waNum(j.phone)?`<a href="https://wa.me/${waNum(j.phone)}?text=${encodeURIComponent(reminderText(j))}" target="_blank" rel="noopener" style="color:var(--gold);font-weight:700">WhatsApp</a>`:`<button data-a="gotoJobs">Ver</button>`}</div>`).join('')}</div>`;
  if((D.jobs.length||D.logs.length)&&(!D.lastExport||daysSince(D.lastExport)>30))
   h+=`<div class="alert"><b>💾 Copia de seguridad</b><div class="mute">${D.lastExport?'Hace más de 30 días de tu última copia.':'Aún no has hecho ninguna copia de tus datos.'} Si se rompe el móvil, se pierde todo.</div><p><button class="gold" data-a="gotoSum">Hacer copia ahora</button></p></div>`;
+ if(!SEC.vault&&secAplazada())
+  h+=`<div class="alert"><b>🔐 Tu libreta no tiene clave</b><div class="mute">Cualquiera que coja este móvil puede ver tus trabajos y cobros. Crea tu clave y quedarán cifrados, sin perder ningún dato.</div><p><button class="gold" data-a="secSetup">Crear mi clave</button></p></div>`;
  return h;
 }
 async function exportBackup(){
+ if(secBloqueada())return;
  const data=JSON.stringify({app:'reformas',version:2,exportedAt:new Date().toISOString(),data:D},null,1);
  const name='reformas-copia-'+key(new Date())+'.json';
  const file=new File([data],name,{type:'application/json'});
  try{
   if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Copia de seguridad de Reformas'});}
   else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();}
-  D.lastExport=key(new Date());save();bkMsg='Copia exportada ✓ Guárdala fuera del móvil (WhatsApp, correo o Drive).';
+  D.lastExport=key(new Date());save();bkMsg='Copia exportada ✓ Ojo: el archivo va SIN cifrar, cualquiera que lo abra verá tus datos. Guárdalo donde solo tú puedas verlo (tu correo o tu Drive).';
  }catch(e){bkMsg=e&&e.name==='AbortError'?'Exportación cancelada.':'No se pudo exportar. Vuelve a intentarlo.';}
  render();
 }
@@ -363,7 +918,7 @@ function invoiceView(){
  ${compareHTML(j)}${paySummaryHTML(j)}
  <button class="gold" data-a="print">Imprimir</button> <button data-a="word">Descargar en Word</button> <button class="go" data-a="copy">Copiar factura</button> <button data-a="reopen">Reabrir trabajo</button><div id="out"></div><p class="mute">Revisa la factura antes de enviarla.</p><a data-a="wa" href="#" target="_blank" rel="noopener" class="go" style="display:block;text-align:center;padding:14px;border-radius:12px;color:#000;text-decoration:none">Enviar por WhatsApp</a>`;
 }
-function hd(){$('bn').textContent=D.me;$('bs').textContent=D.biz.sub||''}
+function hd(){if(secBloqueada()){$('bn').textContent='';$('bs').textContent='';return}$('bn').textContent=D.me;$('bs').textContent=(D.biz&&D.biz.sub)||''}
 const memb=()=>{const b=D.biz;return[b.sub,b.nif&&'NIF: '+b.nif,b.dir,b.tel&&'Tel. '+b.tel,b.mail].filter(Boolean)};
 function logo(){
  const c=document.createElement('canvas');c.width=c.height=256;
@@ -426,7 +981,7 @@ function summary(){
  const o=(v,n)=>`<option value="${v}" ${filter===v?'selected':''}>${esc(n)}</option>`;
  return `<div class="row" style="gap:10px;align-items:flex-end"><div class="grow"><label for="yr">Año</label><select id="yr"><option value="" ${yr?'':'selected'}>Todos</option>${yrs.map(y=>`<option ${yr===y?'selected':''}>${y}</option>`).join('')}</select></div><div class="grow"><label for="fl">Ver</label><select id="fl">${o('','Todo')}${o('Trabajo','Solo trabajos')}${o('Obra','Solo obras')}${D.jobs.map(j=>o(j.id,j.name)).join('')}</select></div></div>
  <div class="box"><div class="row"><span>Horas invertidas</span><b class="g">${t.h} h</b></div><div class="row"><span>Mano de obra</span><b>${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0))}</b></div><div class="row"><span>Materiales</span><b>${eur(t.m)}</b></div><div class="total">${eur(L.reduce((a,l)=>a+l.h*job(l.j).rate,0)+t.m)}</div><div class="mute" style="text-align:right">Coste total sin IVA</div></div>
- ${backupHTML()}<div class="stats"><div class="box"><span class="mute">Cobrado${yr?' en '+yr:''}</span><b>${eur(cobrado)}</b></div><div class="box"><span class="mute">Falta por cobrar</span><b>${eur(porCobrar)}</b></div></div>
+ ${securityHTML()}${backupHTML()}<div class="stats"><div class="box"><span class="mute">Cobrado${yr?' en '+yr:''}</span><b>${eur(cobrado)}</b></div><div class="box"><span class="mute">Falta por cobrar</span><b>${eur(porCobrar)}</b></div></div>
  <div class="stats"><div class="box"><span class="mute">Facturado</span><b>${eur(sm(fac))}</b></div><div class="box"><span class="mute">Pendiente de facturar</span><b>${eur(sm(pen))}</b></div></div>
  <h2>Por meses</h2><div class="box">${Object.keys(mo).sort().reverse().map(k=>{const A=mo[k],t2=totals(A);return `<div class="row"><span>${new Date(k+'-01T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'})}<br><span class="mute">${t2.h} h, materiales ${eur(t2.m)}</span></span><b>${eur(sm(A))}</b></div>`}).join('<hr style="border:0;border-top:1px solid var(--line)">')||'<div class="mute">Sin movimientos en este periodo.</div>'}</div>
  <h2>Desglose por trabajo</h2>${D.jobs.map(j=>{const M=L.filter(l=>l.j===j.id);if(!M.length)return'';const s=totals(M);return `<details class="box"><summary><b>${esc(j.name)}</b><br><span class="mute">${j.type}, ${fh(s.h)} h, ${eur(s.h*j.rate+s.m)} · cobrado ${eur(paid(j))}, falta ${eur(falta(j))}</span></summary><div class="row"><span>Mano de obra (${s.h} h × ${eur(j.rate)})</span><b>${eur(s.h*j.rate)}</b></div><div class="row"><span>Materiales</span><b>${eur(s.m)}</b></div>${s.mats.map(x=>`<div class="row mute"><span>${x.q} × ${esc(x.n)}</span><span>${eur(x.t)}</span></div>`).join('')}<h2>Día a día</h2>${M.map(l=>`<div class="row"><span>${fecha(l.d)}</span><span class="g">${l.h} h</span></div>${l.m.map(x=>`<div class="mute">${x.q} × ${esc(x.n)}: ${eur(x.q*x.p)}</div>`).join('')}`).join('')}</details>`}).join('')||'<div class="mute">Apunta horas en el calendario y saldrán aquí.</div>'}`;
@@ -473,6 +1028,7 @@ function liveTotals(){
 }
 
 function render(){
+ if(secBloqueada()){$('v').innerHTML='';$('nav').innerHTML='';const pf=$('pf');if(pf)pf.innerHTML='';secRender();return}
  $('v').innerHTML=(saveOk?'':'<div class="alert2"><b>⚠️ Este navegador no está guardando los datos</b><div>Puede ser el modo privado o que el almacenamiento esté bloqueado: lo que apuntes se perderá al cerrar. Abre la app en una ventana normal para que tus datos queden guardados en este móvil.</div></div>')
  +(Date.now()-savedFlash<6000?'<div class="alert">Guardado en este móvil ✓</div>':'')
  +alertsHTML()+((invoice||budgetView)?'':welcomeHTML())+(invoice?invoiceView():budgetView?budgetViewFn():tab==='cal'?calendar():tab==='jobs'?jobs():tab==='bud'?budgets():summary());
@@ -481,6 +1037,25 @@ function render(){
 }
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-a]');if(!b)return;
+ if(secBloqueada())return;
+ if(b.dataset.a==='secSetup'){secMostrarSetup(null);return}
+ if(b.dataset.a==='secLock'){secBloquear();return}
+ if(b.dataset.a==='secRegen'){
+  const actual=$('secActualRec').value;
+  secVerificarClave(actual).then(()=>{
+   SEC.ui={mode:'showCode',kind:SEC.vault.kind||'pass',step:1,pin1:'',pin2:'',restoreData:null,
+    pendingPass:'',pendingKind:SEC.vault.kind||'pass',pendingCode:secGenerarCodigo(),codeContext:'regen',pendingActual:actual};
+   SEC.msg='';secRender();
+  }).catch(()=>{SEC.msg='El PIN actual no es correcto. Tu código de recuperación sigue siendo el de antes.';render()});
+  return;
+ }
+ if(b.dataset.a==='secChange'){
+  const actual=$('secActual').value,n1=$('secNueva1').value,n2=$('secNueva2').value,tipo='pin';
+  if(n1!==n2){SEC.msg='Los dos PIN nuevos no coinciden.';render();return}
+  secCambiarClave(actual,n1,tipo).then(()=>{SEC.msg='PIN cambiado ✓ Tu libreta ya está cifrada con el nuevo, sin perder ningún dato, y tu código de recuperación sigue valiendo igual.';render()})
+   .catch(e=>{SEC.msg=e.message;render()});
+  return;
+ }
  const a=b.dataset.a,id=b.dataset.id,uid=Date.now().toString(36);
  if(a==='welcomeSave'){
   const name=$('wme').value.trim();
@@ -576,6 +1151,7 @@ document.addEventListener('click',ev=>{
  render();
 });
 document.addEventListener('change',e=>{
+ if(secBloqueada())return;
  const t=e.target;
  if(t.id==='yr'){yr=t.value;render()}
  if(t.id==='fl'){filter=t.value;render()}
@@ -599,14 +1175,16 @@ document.addEventListener('change',e=>{
    let parsed;try{parsed=JSON.parse(txt)}catch(e){bkMsg='Ese archivo no es una copia válida.';render();return}
    const data=parsed&&parsed.data?parsed.data:parsed;
    if(!data||!Array.isArray(data.jobs)||!Array.isArray(data.logs)){bkMsg='Ese archivo no es una copia de Reformas.';render();return}
-   if(!confirm('Importar esta copia sustituye TODOS los datos actuales de la app. ¿Seguro?')){bkMsg='Importación cancelada.';render();return}
+   if(!confirm(SEC.vault?'Importar esta copia sustituye TODOS los datos actuales. Los datos importados quedarán cifrados con tu clave actual. ¿Seguro?':'Importar esta copia sustituye TODOS los datos actuales de la app. ¿Seguro?')){bkMsg='Importación cancelada.';render();return}
    D=data;migrate();invoice=budgetView=editing=null;act='';filter='';save();
-   bkMsg='Copia importada ✓ Datos recuperados: '+D.jobs.length+' trabajos, '+D.logs.length+' días apuntados.';
+   bkMsg='Copia importada ✓ Datos recuperados: '+D.jobs.length+' trabajos, '+D.logs.length+' días apuntados.'+(SEC.vault?' Ya están cifrados con tu clave.':'');
    render();
+   if(!SEC.vault){try{localStorage.removeItem('reformasClaveAplazada')}catch(e){}secMostrarSetup(null)}
   }).catch(()=>{bkMsg='No se pudo leer el archivo.';render()});
  }
 });
 document.addEventListener('input',e=>{
+ if(secBloqueada())return;
  liveTotals();
  const t=e.target;
  if(t.id==='me'){D.me=t.value;save();hd();marcaGuardado()}
@@ -1552,6 +2130,7 @@ function vzRutaAprendida(intent,norm){
  return vzNoEntendido();
 }
 function vzProcesar(raw,fuente){
+ if(secBloqueada()){secRender();return}
  const rawOido=raw;
  raw=String(raw||'').trim().split(/\s+/).filter((t,i,a)=>i===0||vzNorm(t)!==vzNorm(a[i-1])).join(' ');
  let norm=vzNorm(raw).split(' ').filter((t,i,a)=>i===0||t!==a[i-1]).join(' ');
@@ -1978,7 +2557,7 @@ function vzSinRespuesta(){
  }
 }
 function vzListen(){
- if(!VZ.activa)return;
+ if(secBloqueada()||!VZ.activa)return;
  if(!VZ_SR){
   VZ.modo='texto';
   vzDecir('Este navegador no deja hablarle a la app (pasa en algunos iPhone). No pasa nada: escribe aquí abajo y te respondo igual. En Chrome de Android sí podemos hablar.',VZ.expect||'comando');
@@ -2020,6 +2599,7 @@ function vzListen(){
  }catch(e){VZ.listening=false}
 }
 function vzSaludar(){
+ if(secBloqueada()){secRender();return}
  $('vozChat').innerHTML='';const c0=$('vozConf');c0.style.display='none';c0.innerHTML='';
  VZ.pending=null;VZ.candidatos=[];VZ.sugerencia=false;VZ.expect=null;
  vzOpen();VZ.modo='voz';VZ.reintentos=0;VZ.sinResp=0;
@@ -2070,6 +2650,11 @@ document.addEventListener('click',ev=>{
  if(t&&VZ.activa)vzCerrar(null);
 },true);
 $('vozTexto').addEventListener('keydown',e=>{if(e.key==='Enter'){const t=e.target.value;e.target.value='';vzProcesar(t,'texto')}});
+secInit();
+window.SeguridadReformas={estado:()=>({hayClave:!!SEC.vault,desbloqueada:SEC.unlocked,tipo:SEC.vault?SEC.vault.kind:null,intentos:SEC.attempts}),
+ crear:secCrearClave,desbloquear:secDesbloquear,bloquear:secBloquear,cambiar:secCambiarClave,
+ recuperar:secRecuperarConCodigo,completarRecuperacion:secCompletarRecuperacion,regenerar:secRegenerarCodigo,generarCodigo:secGenerarCodigo,
+ flush:secFlush,resumen:()=>secResumen(D),_sec:SEC};
 window.VozReformas={procesar:vzProcesar,saludar:vzSaludar,pendiente:()=>VZ.pending,esperando:()=>VZ.expect,normalizar:vzNorm};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
