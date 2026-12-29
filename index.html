@@ -73,6 +73,9 @@ body.voz-abierta #vozFab{display:none}
 #vozPanel.abierto{display:block}
 #vozEstado{font-size:17px;min-height:24px}
 #vozConf{border:1px solid var(--green);background:#0b2016;border-radius:14px;padding:12px;margin-top:10px;display:none}
+#vozMicAviso{border:2px solid #e05252;background:#2a0d0d;border-radius:14px;padding:12px;margin-top:10px;display:none}
+#vozMicAviso ol{margin:8px 0;padding-left:22px}
+#vozMicAviso button{width:100%;font-size:17px;padding:14px;margin-top:8px}
 #vozConf .big{font-size:19px;font-weight:700}
 #vozChat{margin-top:10px;display:flex;flex-direction:column;gap:6px}
 .vzLine{padding:8px 11px;border-radius:14px;font-size:15px;max-width:92%}
@@ -91,7 +94,7 @@ body.voz-abierta #vozFab{display:none}
 <main>
 <header>
 <svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="Reformas"><path d="M4 30 32 7l28 23M11 27v30h42V27" fill="none" stroke="#d4af37" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 42 15 35 20 31h9v-2h5v12h-5v-2h-3l1 15h-7l1-15-4-1z" fill="#d4af37"/><path d="M41 29 33 43h6l-3 12 14-17h-7l4-9z" fill="#2fbf71"/></svg>
-<div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div><div class="mute" style="font-size:12px">Versión 10 · solo PIN 🔐</div></div>
+<div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div><div class="mute" style="font-size:12px">Versión 11 · PIN y voz 🔐</div></div>
 </header>
 <div id="v"></div>
 </main>
@@ -104,6 +107,7 @@ body.voz-abierta #vozFab{display:none}
  <div id="vozEstado" style="margin-top:8px">Toca el micrófono y hablamos: te saludo y me dices qué quieres apuntar.</div>
  <div id="vozChat" aria-live="polite"></div>
  <div id="vozConf"></div>
+ <div id="vozMicAviso" role="alert"></div>
  <label for="vozTexto">O escribe el comando</label>
  <div class="row vozEscribir"><input id="vozTexto" class="grow" placeholder="Ej.: anticipo de cien euros en el baño" autocomplete="off"><button class="go" data-v="send">Enviar</button></div>
  <details><summary>¿Qué puedo decir?</summary>
@@ -350,7 +354,16 @@ function secAplazada(){
  try{const t=parseInt(localStorage.getItem('reformasClaveAplazada')||'0',10);
   return t&&Date.now()-t<7*864e5}catch(e){return false}
 }
-function secOcultar(){const o=$('clavePantalla');if(o)o.style.display='none'}
+/* El 🎤 se ve siempre que la libreta está abierta (con PIN desbloqueado,
+   sin PIN o con «ahora no») y se oculta solo con la pantalla de PIN
+   delante. Una sola función decide, para que ningún camino de entrada
+   (crear, ahora no, desbloquear, bloquear y volver) lo deje escondido. */
+function secSincronizarVoz(){
+ const fab=$('vozFab');if(!fab)return;
+ const pantallaPin=secBloqueada()||(!SEC.vault&&['setup','restoreSetup'].includes(SEC.ui.mode));
+ fab.style.display=pantallaPin?'none':'';
+}
+function secOcultar(){const o=$('clavePantalla');if(o)o.style.display='none';secSincronizarVoz()}
 function secPinPad(campo){
  const pin=SEC.ui[campo]||'';
  return `<div style="font-size:30px;letter-spacing:8px;text-align:center;min-height:42px" aria-label="${pin.length} números escritos">${'●'.repeat(pin.length)||'<span class="mute" style="font-size:16px;letter-spacing:0">Escribe tu PIN</span>'}</div>
@@ -360,15 +373,15 @@ function secPinPad(campo){
 }
 function secRender(){
  const o=$('clavePantalla');if(!o)return;
- const fab=$('vozFab'),u=SEC.ui;
- if(u.mode==='none'&&(!SEC.vault||SEC.unlocked)){secOcultar();if(fab)fab.style.display='';return}
- if(SEC.vault&&SEC.unlocked){secOcultar();if(fab)fab.style.display='';return}
- if(!SEC.vault&&!['setup','restoreSetup'].includes(u.mode)){secOcultar();if(fab)fab.style.display='';return}
- if(fab)fab.style.display='none';
+ const u=SEC.ui;
+ if(u.mode==='none'&&(!SEC.vault||SEC.unlocked)){secOcultar();return}
+ if(SEC.vault&&SEC.unlocked){secOcultar();return}
+ if(!SEC.vault&&!['setup','restoreSetup'].includes(u.mode)){secOcultar();return}
+ secSincronizarVoz();
  o.style.display='block';
  const msg=SEC.msg?`<div class="alert2" role="alert">${esc(SEC.msg)}</div>`:'';
  const cab=`<div style="text-align:center;margin-bottom:8px"><div style="font-size:44px">🔐</div>
-  <h1 style="font-size:28px">Reformas</h1><div class="mute">Versión 10 · solo PIN</div></div>`;
+  <h1 style="font-size:28px">Reformas</h1><div class="mute">Versión 11 · PIN y voz</div></div>`;
  /* Olvidé mi PIN: sin recuperación; solo copia o empezar de cero */
  if(SEC.vault&&!SEC.unlocked&&u.mode==='forgot'){
   o.innerHTML=`<div class="claveCaja">${cab}
@@ -438,7 +451,7 @@ function securityHTML(){
 function secInit(){
  if(SEC.vault){SEC.ui={mode:'unlock',kind:SEC.vault.kind||'pin',step:1,pin1:'',pin2:'',restoreData:null,wipeStep:0};secRender()}
  else if(!secAplazada())secMostrarSetup(null);
- else secOcultar();
+ else{SEC.ui.mode='none';secOcultar()}
  const toca=()=>{SEC.lastActivity=Date.now()};
  ['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,toca,{passive:true}));
  setInterval(()=>{
@@ -876,6 +889,7 @@ function liveTotals(){
 
 function render(){
  if(secBloqueada()){$('v').innerHTML='';$('nav').innerHTML='';const pf=$('pf');if(pf)pf.innerHTML='';secRender();return}
+ secSincronizarVoz();
  $('v').innerHTML=(saveOk?'':'<div class="alert2"><b>⚠️ Este navegador no está guardando los datos</b><div>Puede ser el modo privado o que el almacenamiento esté bloqueado: lo que apuntes se perderá al cerrar. Abre la app en una ventana normal para que tus datos queden guardados en este móvil.</div></div>')
  +(Date.now()-savedFlash<6000?'<div class="alert">Guardado en este móvil ✓</div>':'')
  +alertsHTML()+((invoice||budgetView)?'':welcomeHTML())+(invoice?invoiceView():budgetView?budgetViewFn():tab==='cal'?calendar():tab==='jobs'?jobs():tab==='bud'?budgets():summary());
@@ -1271,6 +1285,25 @@ function vzSpeak(txt,alTerminar){
 }
 /* --- Conversación: subtítulos + hablar y luego escuchar --- */
 function vzOpen(){VZ.activa=true;$('vozPanel').classList.add('abierto');document.body.classList.add('voz-abierta')}
+function vzMicAvisoOcultar(){const a=$('vozMicAviso');if(a){a.style.display='none';a.innerHTML=''}}
+/* Micrófono bloqueado: pasos para la app instalada en Android, donde no
+   hay barra de direcciones ni candado que tocar. El aviso va en el flujo
+   del panel (no tapa el campo escrito) y «Intentarlo otra vez» vuelve a
+   pedir permiso con el toque del usuario. */
+function vzMicAvisoMostrar(){
+ const a=$('vozMicAviso');if(!a)return;
+ a.innerHTML=`<b>🔇 El micrófono está bloqueado para Reformas.</b>
+ <ol>
+ <li>Mantén pulsado el icono de <b>Reformas</b> en tu móvil y toca <b>Información de la aplicación</b> (o abre <b>Ajustes → Aplicaciones → Reformas</b>).</li>
+ <li>Entra en <b>Permisos → Micrófono</b> y elige <b>Permitir</b>.</li>
+ <li>Vuelve aquí y toca <b>«Intentarlo otra vez»</b>.</li>
+ </ol>
+ <div>Si la abres en Chrome: menú <b>⋮ → Ajustes → Configuración de sitios → Micrófono</b> y permite esta página.</div>
+ <button class="gold" data-v="micRetry">🎤 Intentarlo otra vez</button>
+ <div class="mute" style="margin-top:6px">Mientras tanto, escribe aquí abajo y te respondo igual.</div>`;
+ a.style.display='block';
+ try{a.scrollIntoView({block:'nearest'})}catch(e){}
+}
 function vzPararEscucha(){
  const rec=VZ.rec;VZ.rec=null;VZ.listening=false;
  const fab=$('vozFab');if(fab)fab.classList.remove('escuchando');
@@ -1285,7 +1318,9 @@ function vzCerrar(txt){
  VZ.gen++;VZ.activa=false;
  VZ.expect=null;VZ.pending=null;VZ.candidatos=[];VZ.sugerencia=false;VZ.reintentos=0;VZ.sinResp=0;VZ.noEntendida='';VZ.fraseActual='';
  const c=$('vozConf');c.style.display='none';c.innerHTML='';
+ vzMicAvisoOcultar();
  vzPararEscucha();
+ secSincronizarVoz();
  $('vozPanel').classList.remove('abierto');document.body.classList.remove('voz-abierta');
  if(window.speechSynthesis)try{speechSynthesis.cancel()}catch(e){}
  VZ.hablando=false;
@@ -2417,9 +2452,12 @@ function vzListen(){
   if(rec!==VZ.rec||!VZ.activa||gen!==VZ.gen)return;
   huboError=true;VZ.listening=false;$('vozFab').classList.remove('escuchando');
   if(ev.error==='no-speech')return vzSinRespuesta();
+  if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
+   VZ.modo='texto';vzMicAvisoMostrar();
+   vzDecir('El micrófono está bloqueado. Te dejo los pasos aquí abajo para permitirlo, o escríbeme y te respondo igual.',VZ.expect||'comando');
+   return;
+  }
   const msgs={
-   'not-allowed':'El micrófono está bloqueado. Toca el candado o los ajustes del navegador para esta página y permite el micrófono. Mientras tanto, escríbeme aquí abajo.',
-   'service-not-allowed':'El navegador no permite usar la voz aquí. Escríbeme aquí abajo y te respondo igual.',
    'audio-capture':'No encuentro micrófono en este aparato. Escríbeme aquí abajo.',
    'network':'La voz necesita internet y ahora no hay conexión. Escríbeme aquí abajo.',
    'aborted':''};
@@ -2433,12 +2471,13 @@ function vzListen(){
  };
  try{
   rec.start();VZ.listening=true;$('vozFab').classList.add('escuchando');
-  $('vozEstado').textContent='Escuchando…';
- }catch(e){VZ.listening=false}
+  $('vozEstado').textContent='Escuchando…';vzMicAvisoOcultar();
+ }catch(e){VZ.listening=false;
+  if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')){VZ.modo='texto';vzMicAvisoMostrar()}}
 }
 function vzSaludar(){
  if(secBloqueada()){secRender();return}
- $('vozChat').innerHTML='';const c0=$('vozConf');c0.style.display='none';c0.innerHTML='';
+ $('vozChat').innerHTML='';const c0=$('vozConf');c0.style.display='none';c0.innerHTML='';vzMicAvisoOcultar();
  VZ.pending=null;VZ.candidatos=[];VZ.sugerencia=false;VZ.expect=null;
  vzOpen();VZ.modo='voz';VZ.reintentos=0;VZ.sinResp=0;
  if(!VZ_SR){
@@ -2456,7 +2495,12 @@ vzMuteBtn();
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-v]');if(!b)return;
  const v=b.dataset.v;
- if(v==='mic'){if(VZ.listening&&VZ.rec)vzPararEscucha();else if(!VZ.activa||!VZ.expect)vzSaludar();else{VZ.modo='voz';vzListen()}}
+ if(v==='mic'||v==='micRetry'){
+  if(secBloqueada()){secRender();return}
+  if(VZ.listening&&VZ.rec&&v==='mic')vzPararEscucha();
+  else if(!VZ.activa||!VZ.expect)vzSaludar();
+  else{VZ.modo='voz';VZ.hablando=false;if(window.speechSynthesis)try{speechSynthesis.cancel()}catch(e){}vzListen()}
+ }
  if(v==='close'){vzCerrar(null)}
  if(v==='end'){vzTerminar('Perfecto. Hasta luego.')}
  if(v==='mute'){VZ.muted=!VZ.muted;try{localStorage.setItem('reformasVozMute',VZ.muted?'1':'0')}catch(e){}vzMuteBtn();if(VZ.muted&&window.speechSynthesis)speechSynthesis.cancel()}
