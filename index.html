@@ -91,14 +91,14 @@ body.voz-abierta #vozFab{display:none}
 <main>
 <header>
 <svg width="52" height="52" viewBox="0 0 64 64" role="img" aria-label="Reformas"><path d="M4 30 32 7l28 23M11 27v30h42V27" fill="none" stroke="#d4af37" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 42 15 35 20 31h9v-2h5v12h-5v-2h-3l1 15h-7l1-15-4-1z" fill="#d4af37"/><path d="M41 29 33 43h6l-3 12 14-17h-7l4-9z" fill="#2fbf71"/></svg>
-<div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div><div class="mute" style="font-size:12px">Versión 9 · clave de acceso 🔐</div></div>
+<div><h1>Reformas</h1><div id="bn"></div><div class="mute" id="bs"></div><div class="mute" style="font-size:12px">Versión 10 · solo PIN 🔐</div></div>
 </header>
 <div id="v"></div>
 </main>
 <div id="pf"></div>
 <nav id="nav"></nav>
 <button id="vozFab" data-v="mic" aria-label="Hablar: control por voz">🎤</button>
-<div id="clavePantalla" role="dialog" aria-label="Clave de acceso"></div>
+<div id="clavePantalla" role="dialog" aria-label="Tu PIN"></div>
 <div id="vozPanel" role="dialog" aria-label="Control por voz">
  <div class="row vozCabecera"><b style="color:var(--gold);font-size:18px">🎤 Control por voz</b><span><button data-v="mute" id="vozMute" aria-label="Silenciar la voz de respuesta">🔊</button> <button data-v="close" class="vozSalir" aria-label="Salir de la conversación">✕ Salir</button></span></div>
  <div id="vozEstado" style="margin-top:8px">Toca el micrófono y hablamos: te saludo y me dices qué quieres apuntar.</div>
@@ -137,36 +137,24 @@ function save(){
 }
 
 
-/* ===== Clave de acceso personal, código de recuperación y cifrado =====
-   Cada usuario crea SU clave en su móvil; no hay ninguna clave escrita en
-   el código ni correo de recuperación (sin servidor sería falso: nadie
-   podría comprobar que el correo es suyo). Los datos se cifran con una
-   clave de datos aleatoria (AES-GCM) que va envuelta dos veces: con la
-   clave del usuario y con su código de recuperación (PBKDF2-SHA256,
-   600.000 vueltas, sal aleatoria en cada envoltura). Ni la clave ni el
-   código se guardan en claro en ningún sitio; solo viven en memoria
-   mientras la libreta está abierta. */
+/* ===== PIN personal y cifrado (solo PIN, sin recuperación) =====
+   Cada usuario crea SU PIN de 4 dígitos en su móvil; no hay ningún PIN
+   escrito en el código. Sin recuperación: si lo olvida, solo una copia
+   de seguridad exportada salva los datos. Los datos se cifran con una
+   clave de datos aleatoria (AES-GCM) envuelta con el PIN
+   (PBKDF2-SHA256, 600.000 vueltas, sal aleatoria). El PIN solo vive en
+   memoria mientras la libreta está abierta. Las bóvedas de la v9 traen
+   además una envoltura de código: queda inerte, sin vía en la interfaz,
+   y se retira al cambiar el PIN. */
 const SEC={vault:null,unlocked:false,key:null,attempts:0,waitUntil:0,
  saveChain:Promise.resolve(),lastActivity:Date.now(),hiddenAt:0,msg:'',
- ui:{mode:'setup',kind:'pin',step:1,pin1:'',pin2:'',restoreData:null,
-     pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''},
- recovery:null};
+ ui:{mode:'setup',kind:'pin',step:1,pin1:'',pin2:'',restoreData:null,wipeStep:0}};
 try{SEC.vault=JSON.parse(localStorage.getItem('reformasBoveda'))||null}catch(e){SEC.vault=null}
 const secBloqueada=()=>!!SEC.vault&&!SEC.unlocked;
 const secHayCripto=()=>!!(window.crypto&&crypto.subtle&&crypto.getRandomValues);
 const secDVacio=()=>({jobs:[],logs:[],me:'',biz:{},budgets:[],favMats:[],prefs:{},lastExport:'',learn:(typeof learnVacio==='function'?learnVacio():{seeded:true,rates:{},mats:{},days:{},lastJobId:'',lastJobDate:'',exprs:[]})});
 const secB64=b=>{let s='';const u=new Uint8Array(b);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
 const secUnB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-/* Código de recuperación: 6 grupos de 4, alfabeto de 32 sin ambiguos
-   (sin I, L, O, U): 24 caracteres ≈ 120 bits, imposible de adivinar. */
-const SEC_ALFABETO='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-function secGenerarCodigo(){
- const bytes=crypto.getRandomValues(new Uint8Array(24));
- const chars=[...bytes].map(b=>SEC_ALFABETO[b%32]).join('');
- return chars.match(/.{4}/g).join('-');
-}
-const secNormCodigo=s=>String(s||'').toUpperCase().replace(/[^0-9A-Z]/g,'')
- .replace(/O/g,'0').replace(/[IL]/g,'1').replace(/U/g,'V');
 async function secDerivar(secreto,salt,iter){
  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(secreto),'PBKDF2',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
@@ -194,18 +182,16 @@ async function secDescifrarDatos(dek,vault){
  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:secUnB64(vault.iv)},dek,secUnB64(vault.ct));
  return JSON.parse(new TextDecoder().decode(pt));
 }
-async function secConstruirBoveda(clave,kind,datos,codigo,dekExistente){
+async function secConstruirBoveda(clave,kind,datos,dekExistente){
  const dekRaw=dekExistente?new Uint8Array(await crypto.subtle.exportKey('raw',dekExistente))
   :crypto.getRandomValues(new Uint8Array(32));
  const dek=await secImportarDEK(dekRaw);
  const wrapPass=Object.assign({kind},await secEnvolver(dekRaw,clave));
- const wrapRec=await secEnvolver(dekRaw,secNormCodigo(codigo));
  const cifrado=await secCifrarDatos(dek,datos);
- return{vault:Object.assign({v:2,kind,wraps:{pass:wrapPass,rec:wrapRec}},cifrado),dek};
+ return{vault:Object.assign({v:3,kind,wraps:{pass:wrapPass}},cifrado),dek};
 }
-async function secAbrirBoveda(secreto,vault,via){
- const wrap=vault.wraps[via];
- const dekRaw=await secDesenvolver(via==='rec'?secNormCodigo(secreto):secreto,wrap);
+async function secAbrirBoveda(secreto,vault){
+ const dekRaw=await secDesenvolver(secreto,vault.wraps.pass);
  const dek=await secImportarDEK(dekRaw);
  const datos=await secDescifrarDatos(dek,vault);
  return{datos,dek};
@@ -264,20 +250,18 @@ function secFalloIntento(que){
  return new Error(que+' incorrecto. No se ha borrado nada. Espera '+seg+' segundos y prueba otra vez, con calma.');
 }
 /* Escribir una bóveda nueva sin perder nada: se escribe, se relee y se
-   abre con la clave Y con el código comprobando conteos/totales y el
-   contenido entero; si algo falla se restaura la bóveda anterior (o se
-   retira la nueva) y los datos originales quedan intactos. */
-async function secEscribirBovedaVerificada(vault,clave,codigo,datos){
+   abre con el PIN comprobando conteos/totales y el contenido entero; si
+   algo falla se restaura la bóveda anterior (o se retira la nueva) y
+   los datos originales quedan intactos. */
+async function secEscribirBovedaVerificada(vault,clave,datos){
  const antes=secResumen(datos),foto=JSON.stringify(datos);
  const anterior=localStorage.getItem('reformasBoveda');
  let escrito=false;
  try{
   localStorage.setItem('reformasBoveda',JSON.stringify(vault));escrito=true;
   const releida=JSON.parse(localStorage.getItem('reformasBoveda'));
-  const porClave=await secAbrirBoveda(clave,releida,'pass');
-  const porCodigo=await secAbrirBoveda(codigo,releida,'rec');
-  if(!secMismoResumen(antes,secResumen(porClave.datos))||JSON.stringify(porClave.datos)!==foto
-   ||!secMismoResumen(antes,secResumen(porCodigo.datos))||JSON.stringify(porCodigo.datos)!==foto)
+  const porClave=await secAbrirBoveda(clave,releida);
+  if(!secMismoResumen(antes,secResumen(porClave.datos))||JSON.stringify(porClave.datos)!==foto)
    throw new Error('La comprobación no coincidió');
   return releida;
  }catch(e){
@@ -285,67 +269,48 @@ async function secEscribirBovedaVerificada(vault,clave,codigo,datos){
   throw e;
  }
 }
-/* Crear la clave cifrando `datos`. CERO pérdida: solo tras verificar la
-   bóveda por las dos vías se retira el claro de 'obras'. */
-async function secCrearClave(clave,kind,datos,codigo){
+/* Crear el PIN cifrando `datos`. CERO pérdida: solo tras verificar la
+   bóveda se retira el claro de 'obras'. */
+async function secCrearClave(clave,kind,datos){
  const err=secValidarClave(clave,kind);if(err)throw new Error(err);
  if(!secHayCripto())throw new Error('Este navegador no permite cifrar aquí. Abre la app en Chrome o Safari actualizado, en su dirección https, y vuelve a intentarlo. Tus datos siguen como estaban.');
- codigo=codigo||secGenerarCodigo();
  try{
-  const{vault,dek}=await secConstruirBoveda(clave,kind,datos,codigo,null);
-  const releida=await secEscribirBovedaVerificada(vault,clave,codigo,datos);
+  const{vault,dek}=await secConstruirBoveda(clave,kind,datos,null);
+  const releida=await secEscribirBovedaVerificada(vault,clave,datos);
   try{localStorage.removeItem('obras')}catch(e){}
   try{localStorage.removeItem('reformasClaveAplazada')}catch(e){}
   SEC.vault=releida;SEC.key=dek;SEC.unlocked=true;SEC.attempts=0;SEC.waitUntil=0;
-  SEC.lastActivity=Date.now();SEC.recovery=null;
+  SEC.lastActivity=Date.now();
   secOcultar();hd();render();
-  return{resumen:secResumen(datos),codigo};
+  return{resumen:secResumen(datos)};
  }catch(e){
-  throw new Error('No se ha podido crear la clave ('+(e&&e.message?e.message:e)+'). No has perdido nada: tus datos siguen como estaban, sin clave. Vuelve a intentarlo.');
+  throw new Error('No se ha podido crear el PIN ('+(e&&e.message?e.message:e)+'). No has perdido nada: tus datos siguen como estaban, sin PIN. Vuelve a intentarlo.');
  }
 }
 async function secDesbloquear(clave){
- if(!SEC.vault)throw new Error('No hay clave creada en este móvil.');
+ if(!SEC.vault)throw new Error('No hay PIN creado en este móvil.');
  const espera=secEspera();
  if(espera>0)throw new Error('Espera '+espera+' segundos antes de volver a intentarlo.');
  try{
-  const{datos,dek}=await secAbrirBoveda(clave,SEC.vault,'pass');
+  const{datos,dek}=await secAbrirBoveda(clave,SEC.vault);
   D=datos;migrate();
   SEC.key=dek;SEC.unlocked=true;SEC.attempts=0;SEC.waitUntil=0;SEC.lastActivity=Date.now();
   try{localStorage.removeItem('obras')}catch(e){}
   secOcultar();hd();render();
   return true;
- }catch(e){throw secFalloIntento('Clave')}
+ }catch(e){throw secFalloIntento('PIN')}
 }
-/* Olvidé mi clave: el código abre la bóveda en memoria; después se pone
-   clave nueva y código nuevo, y el código usado deja de valer. */
-async function secRecuperarConCodigo(codigo){
- if(!SEC.vault)throw new Error('No hay clave creada en este móvil.');
- const espera=secEspera();
- if(espera>0)throw new Error('Espera '+espera+' segundos antes de volver a intentarlo.');
- try{
-  const{datos,dek}=await secAbrirBoveda(codigo,SEC.vault,'rec');
-  SEC.recovery={datos,dek};SEC.attempts=0;SEC.waitUntil=0;
-  return secResumen(datos);
- }catch(e){throw secFalloIntento('Código de recuperación')}
-}
-async function secCompletarRecuperacion(nuevaClave,kind,nuevoCodigo){
- if(!SEC.recovery)throw new Error('Primero mete tu código de recuperación.');
- const err=secValidarClave(nuevaClave,kind);if(err)throw new Error(err);
- nuevoCodigo=nuevoCodigo||secGenerarCodigo();
- const datos=SEC.recovery.datos;
- try{
-  const{vault,dek}=await secConstruirBoveda(nuevaClave,kind,datos,nuevoCodigo,SEC.recovery.dek);
-  const releida=await secEscribirBovedaVerificada(vault,nuevaClave,nuevoCodigo,datos);
-  D=datos;migrate();
-  SEC.vault=releida;SEC.key=dek;SEC.unlocked=true;SEC.recovery=null;
-  SEC.attempts=0;SEC.waitUntil=0;SEC.lastActivity=Date.now();
-  try{localStorage.removeItem('obras')}catch(e){}
-  secOcultar();hd();render();
-  return{resumen:secResumen(datos),codigo:nuevoCodigo};
- }catch(e){
-  throw new Error('No se ha podido terminar la recuperación ('+(e&&e.message?e.message:e)+'). Tu libreta sigue cerrada como estaba: vuelve a intentarlo con tu código.');
- }
+/* Olvidé mi PIN y no tengo copia: empezar de cero. Solo se llega aquí
+   tras la doble confirmación de la pantalla «Olvidé mi PIN». Borra la
+   libreta cifrada y deja la app vacía para poner un PIN nuevo. */
+function secEmpezarDeCero(){
+ try{localStorage.removeItem('reformasBoveda')}catch(e){}
+ try{localStorage.removeItem('obras')}catch(e){}
+ try{localStorage.removeItem('reformasClaveAplazada')}catch(e){}
+ SEC.vault=null;SEC.key=null;SEC.unlocked=false;SEC.attempts=0;SEC.waitUntil=0;
+ D=secDVacio();migrate();save();
+ secMostrarSetup(null);
+ return true;
 }
 async function secVerificarClave(actual){
  await secDesenvolver(actual,SEC.vault.wraps.pass);
@@ -353,61 +318,32 @@ async function secVerificarClave(actual){
 async function secBloquear(){
  if(!SEC.vault)return;
  await secFlush();
- SEC.key=null;SEC.unlocked=false;SEC.recovery=null;D=secDVacio();
+ SEC.key=null;SEC.unlocked=false;D=secDVacio();
  try{if(typeof vzCerrar==='function')vzCerrar(null)}catch(e){}
  const chat=$('vozChat');if(chat)chat.innerHTML='';
  const panel=$('vozPanel');if(panel)panel.classList.remove('abierto');
  document.body.classList.remove('voz-abierta');
  const pf=$('pf');if(pf)pf.innerHTML='';
- SEC.ui={mode:'unlock',kind:SEC.vault.kind||'pass',step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
+ SEC.ui={mode:'unlock',kind:SEC.vault.kind||'pin',step:1,pin1:'',pin2:'',restoreData:null,wipeStep:0};
  SEC.msg='';
  hd();render();
 }
-/* Cambiar la clave sabiendo la actual: solo se reenvuelve la clave de
-   datos con la nueva; el código de recuperación sigue valiendo igual. */
+/* Cambiar el PIN sabiendo el actual: se recifran los datos actuales
+   con el PIN nuevo (verificado antes de dar el paso) y se retira
+   cualquier envoltura antigua de la v9. Si algo falla, queda la
+   bóveda anterior y el PIN de antes sigue valiendo. */
 async function secCambiarClave(actual,nueva,kind){
  const err=secValidarClave(nueva,kind);if(err)throw new Error(err);
- if(!SEC.vault||!SEC.unlocked)throw new Error('Primero abre tu libreta con tu clave actual.');
- await secVerificarClave(actual).catch(()=>{throw new Error('La clave actual no es correcta. No se ha cambiado nada.')});
- const antes=secResumen(D),foto=JSON.stringify(D);
- const anterior=localStorage.getItem('reformasBoveda');
+ if(!SEC.vault||!SEC.unlocked)throw new Error('Primero abre tu libreta con tu PIN actual.');
+ await secVerificarClave(actual).catch(()=>{throw new Error('El PIN actual no es correcto. No se ha cambiado nada.')});
+ await secFlush();
  try{
-  const dekRaw=new Uint8Array(await crypto.subtle.exportKey('raw',SEC.key));
-  const wrapPass=Object.assign({kind},await secEnvolver(dekRaw,nueva));
-  const vault=Object.assign({},SEC.vault,{kind,wraps:Object.assign({},SEC.vault.wraps,{pass:wrapPass})});
-  localStorage.setItem('reformasBoveda',JSON.stringify(vault));
-  const releida=JSON.parse(localStorage.getItem('reformasBoveda'));
-  const{datos:recuperados}=await secAbrirBoveda(nueva,releida,'pass');
-  if(!secMismoResumen(antes,secResumen(recuperados))||JSON.stringify(recuperados)!==foto)
-   throw new Error('La comprobación no coincidió');
-  SEC.vault=releida;SEC.lastActivity=Date.now();
+  const{vault,dek}=await secConstruirBoveda(nueva,kind,D,SEC.key);
+  const releida=await secEscribirBovedaVerificada(vault,nueva,D);
+  SEC.vault=releida;SEC.key=dek;SEC.lastActivity=Date.now();
   return true;
  }catch(e){
-  try{if(anterior)localStorage.setItem('reformasBoveda',anterior)}catch(x){}
-  throw new Error('No se ha podido cambiar la clave ('+(e&&e.message?e.message:e)+'). Sigues con tu clave de antes, tu código de recuperación sigue valiendo y no has perdido ningún dato.');
- }
-}
-/* Regenerar el código pidiendo la clave actual: el anterior deja de valer. */
-async function secRegenerarCodigo(actual,nuevoCodigo){
- if(!SEC.vault||!SEC.unlocked)throw new Error('Primero abre tu libreta con tu clave.');
- await secVerificarClave(actual).catch(()=>{throw new Error('La clave actual no es correcta. Tu código de recuperación sigue siendo el de antes.')});
- nuevoCodigo=nuevoCodigo||secGenerarCodigo();
- const antes=secResumen(D),foto=JSON.stringify(D);
- const anterior=localStorage.getItem('reformasBoveda');
- try{
-  const dekRaw=new Uint8Array(await crypto.subtle.exportKey('raw',SEC.key));
-  const wrapRec=await secEnvolver(dekRaw,secNormCodigo(nuevoCodigo));
-  const vault=Object.assign({},SEC.vault,{wraps:Object.assign({},SEC.vault.wraps,{rec:wrapRec})});
-  localStorage.setItem('reformasBoveda',JSON.stringify(vault));
-  const releida=JSON.parse(localStorage.getItem('reformasBoveda'));
-  const{datos:recuperados}=await secAbrirBoveda(nuevoCodigo,releida,'rec');
-  if(!secMismoResumen(antes,secResumen(recuperados))||JSON.stringify(recuperados)!==foto)
-   throw new Error('La comprobación no coincidió');
-  SEC.vault=releida;SEC.lastActivity=Date.now();
-  return nuevoCodigo;
- }catch(e){
-  try{if(anterior)localStorage.setItem('reformasBoveda',anterior)}catch(x){}
-  throw new Error('No se ha podido generar un código nuevo ('+(e&&e.message?e.message:e)+'). Tu código de antes sigue valiendo.');
+  throw new Error('No se ha podido cambiar el PIN ('+(e&&e.message?e.message:e)+'). Sigues con tu PIN de antes y no has perdido ningún dato.');
  }
 }
 function secAplazada(){
@@ -426,117 +362,81 @@ function secRender(){
  const o=$('clavePantalla');if(!o)return;
  const fab=$('vozFab'),u=SEC.ui;
  if(u.mode==='none'&&(!SEC.vault||SEC.unlocked)){secOcultar();if(fab)fab.style.display='';return}
- if(SEC.vault&&SEC.unlocked&&u.mode!=='showCode'){secOcultar();if(fab)fab.style.display='';return}
- if(!SEC.vault&&!['setup','restoreSetup','showCode'].includes(u.mode)){secOcultar();if(fab)fab.style.display='';return}
+ if(SEC.vault&&SEC.unlocked){secOcultar();if(fab)fab.style.display='';return}
+ if(!SEC.vault&&!['setup','restoreSetup'].includes(u.mode)){secOcultar();if(fab)fab.style.display='';return}
  if(fab)fab.style.display='none';
  o.style.display='block';
  const msg=SEC.msg?`<div class="alert2" role="alert">${esc(SEC.msg)}</div>`:'';
  const cab=`<div style="text-align:center;margin-bottom:8px"><div style="font-size:44px">🔐</div>
-  <h1 style="font-size:28px">Reformas</h1><div class="mute">Versión 9 · clave de acceso</div></div>`;
- /* Mostrar el código de recuperación una vez, con confirmación */
- if(u.mode==='showCode'){
-  const grupos=u.pendingCode.split('-');
-  const titulo={create:'Guarda tu código de recuperación',restore:'Guarda tu código de recuperación',
-   recover:'Tu código nuevo de recuperación',regen:'Tu código nuevo de recuperación'}[u.codeContext]||'Guarda tu código de recuperación';
+  <h1 style="font-size:28px">Reformas</h1><div class="mute">Versión 10 · solo PIN</div></div>`;
+ /* Olvidé mi PIN: sin recuperación; solo copia o empezar de cero */
+ if(SEC.vault&&!SEC.unlocked&&u.mode==='forgot'){
   o.innerHTML=`<div class="claveCaja">${cab}
-   <h2 style="border:0;text-align:center">${titulo}</h2>
-   <p>Si un día olvidas tu clave, este código es la forma de volver a entrar sin perder nada. Se muestra <b>solo esta vez</b>: envíatelo a tu propio WhatsApp o correo, o apúntalo en un papel guardado en casa. No lo dejes en una foto suelta del móvil.</p>
+   <h2 style="border:0;text-align:center">Olvidé mi PIN</h2>
+   <p>Sin tu PIN no se puede entrar: no hay forma de recuperarlo.</p>
    ${msg}
-   <div id="secCodigo" style="font-size:26px;font-weight:800;letter-spacing:2px;text-align:center;background:#080806;border:2px dashed var(--gold);border-radius:14px;padding:16px 8px;word-break:break-all">${esc(u.pendingCode)}</div>
-   <p class="row" style="gap:8px"><button class="gold" data-sec="copyCode" style="flex:1">📋 Copiar código</button>
-   <button data-sec="shareCode" style="flex:1">Compartir</button></p>
-   <label style="display:flex;gap:10px;align-items:flex-start;color:var(--text);font-size:16px">
-    <input type="checkbox" id="secCodeSaved" style="width:24px;height:24px;flex:none">
-    <span>Ya lo he guardado fuera de esta pantalla (WhatsApp, correo o papel).</span></label>
-   <label for="secCodeGroup">Para comprobarlo, escribe el segundo grupo del código (${grupos[1]?grupos[1].length:4} caracteres)</label>
-   <input id="secCodeGroup" autocomplete="off" autocapitalize="characters" placeholder="Ej.: ${'X'.repeat(grupos[1]?grupos[1].length:4)}" style="text-transform:uppercase">
-   <p><button class="go" data-sec="codeDone" style="width:100%;font-size:19px;padding:16px">Lo tengo guardado, terminar</button></p>
-   <p class="mute">Si pierdes la clave <b>y</b> este código, solo tu copia de seguridad exportada podrá salvar tus datos. Por eso conviene exportarla de vez en cuando y guardarla bien.</p>
+   <p><button class="go" data-sec="restore" style="width:100%;font-size:18px;padding:16px">Restaurar mi copia de seguridad</button></p>
+   <p class="mute">Si guardaste una copia, la restauras y pones un PIN nuevo.</p>
+   ${u.wipeStep===1?`<div class="alert2"><b>¿Seguro?</b> Se borrará la libreta de este móvil para siempre: trabajos, horas, cobros y presupuestos. No se podrá deshacer.</div>
+   <p><button data-sec="wipeConfirm" style="width:100%;font-size:18px;padding:16px;background:#7a1f1f;color:#fff;border-color:#7a1f1f">Sí, borrar todo y empezar de cero</button></p>
+   <p><button data-sec="wipeCancel" style="width:100%">No, volver</button></p>`
+   :`<p><button data-sec="wipeAsk" style="width:100%">No tengo copia: empezar de cero</button></p>
+   <p><button data-sec="backUnlock" style="width:100%">Volver a escribir mi PIN</button></p>`}
   </div>`;
   return;
  }
- /* Olvidé mi clave: meter el código */
- if(SEC.vault&&!SEC.unlocked&&u.mode==='recover'){
-  o.innerHTML=`<div class="claveCaja">${cab}
-   <h2 style="border:0;text-align:center">¿Olvidaste tu clave?</h2>
-   <p class="mute">Escribe tu código de recuperación, el que guardaste al crear la clave. Con él pondrás una clave nueva y tu libreta seguirá intacta, sin perder ningún dato.</p>
-   ${msg}
-   <label for="secRecCode">Tu código de recuperación</label>
-   <input id="secRecCode" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" style="text-transform:uppercase">
-   <p><button class="go" data-sec="recover" style="width:100%;font-size:19px;padding:16px">Recuperar mi libreta</button></p>
-   <p class="mute">Al terminar te daré un código nuevo: el que uses ahora dejará de valer. Y si también perdiste el código, la única salida es restaurar tu copia de seguridad exportada.</p>
-   <p><button data-sec="backUnlock" style="width:100%">Volver a escribir mi clave</button></p>
-   <p><button data-sec="restore" style="width:100%">Restaurar desde mi copia de seguridad</button></p>
-  </div>`;
-  const inp=$('secRecCode');if(inp)inp.focus();
-  return;
- }
- if(SEC.vault&&!SEC.unlocked&&u.mode!=='restoreSetup'&&u.mode!=='recoverNewPass'){
-  const esPin=(SEC.vault.kind==='pin');
+ /* Pantalla de bloqueo: solo teclado y PIN */
+ if(SEC.vault&&!SEC.unlocked&&u.mode!=='restoreSetup'){
   o.innerHTML=`<div class="claveCaja">${cab}
    <h2 style="border:0;text-align:center">Tu libreta está cerrada</h2>
-   <p class="mute" style="text-align:center">Escribe tu ${esPin?'PIN':'clave'} para abrirla. Solo tú la sabes: no está escrita en ningún sitio de la app.</p>
+   <p class="mute" style="text-align:center">Escribe tu PIN.</p>
    ${msg}
-   ${esPin?secPinPad('pin1'):`<label for="secClave">Tu clave</label>
-    <input id="secClave" type="password" autocomplete="current-password" placeholder="Tu clave">`}
-   <p><button class="go" data-sec="unlock" style="width:100%;font-size:19px;padding:16px">Abrir mi libreta</button></p>
-   <p><button data-sec="forgot" style="width:100%">¿Olvidaste tu clave? Usa tu código de recuperación</button></p>
-   <p class="mute">No hay recuperación por correo: esta app no tiene servidor que pueda comprobar que el correo es tuyo, y un correo sin comprobar dejaría entrar a cualquiera. Tu código de recuperación es tu llave de repuesto.</p>
+   ${secPinPad('pin1')}
+   <p><button class="go" data-sec="unlock" style="width:100%;font-size:19px;padding:16px">Abrir</button></p>
+   <p style="text-align:center"><button data-sec="forgot" style="background:none;border:0;color:var(--gold);text-decoration:underline;padding:8px">Olvidé mi PIN</button></p>
   </div>`;
-  const inp=$('secClave');if(inp)inp.focus();
   return;
  }
- /* Crear clave (primera vez, restaurando copia o tras recuperar) */
- const restaurando=u.mode==='restoreSetup',recuperando=u.mode==='recoverNewPass';
- const datos=restaurando&&u.restoreData?u.restoreData:(recuperando&&SEC.recovery?SEC.recovery.datos:D);
+ /* Crear PIN: dos veces y dentro */
+ const restaurando=u.mode==='restoreSetup';
+ const datos=restaurando&&u.restoreData?u.restoreData:D;
  const r=secResumen(datos);
  const hayDatos=r.trabajos||r.dias||r.presupuestos;
  o.innerHTML=`<div class="claveCaja">${cab}
-  <h2 style="border:0;text-align:center">${recuperando?'Pon tu PIN nuevo':restaurando?'Pon un PIN nuevo a tu copia':'Crea tu PIN de acceso'}</h2>
-  <p>${recuperando?'Tu código ha funcionado y tu libreta está intacta. Pon un PIN nuevo y te daré un código de recuperación nuevo: el que acabas de usar dejará de valer.'
-   :restaurando?'Vas a restaurar tu copia de seguridad. Ponle un PIN: quedará cifrado con él y sustituirá a la libreta cerrada de este móvil. Te daré también un código de recuperación.'
-   :'Solo tú podrás abrir tu libreta en este móvil. Tus datos quedarán <b>cifrados</b> con tu PIN: aunque alguien coja el móvil o mire los archivos de la app, sin tu PIN no verá nada. Y te daré un código de recuperación por si un día lo olvidas.'}</p>
-  ${hayDatos?`<div class="alert">Tienes guardados <b>${r.trabajos} trabajos, ${r.dias} días apuntados y ${r.presupuestos} presupuestos</b>. Se cifran sin perder ninguno: la app comprueba que todo sigue ahí antes de dar el paso.</div>`:''}
+  <h2 style="border:0;text-align:center">${restaurando?'Pon un PIN nuevo a tu copia':'Crea tu PIN'}</h2>
+  <p style="text-align:center">${restaurando?'Tu copia quedará protegida con este PIN.':'Solo tú podrás abrir tu libreta en este móvil.'}</p>
+  ${hayDatos?`<p class="mute" style="text-align:center">Tienes ${r.trabajos} trabajos, ${r.dias} días apuntados y ${r.presupuestos} presupuestos. No se pierde ninguno.</p>`:''}
   ${msg}
-  <p class="mute" style="text-align:center">${u.step===1?'Elige tu PIN de 4 números. Que no sea tu año de nacimiento ni algo como 1234 o 1111.':'Repite el mismo PIN para confirmarlo'}</p>
+  <p class="mute" style="text-align:center">${u.step===1?'Elige tu PIN de 4 números. Que no sea tu año de nacimiento ni 1234.':'Repite el mismo PIN'}</p>
   ${secPinPad(u.step===1?'pin1':'pin2')}
-  <div class="alert2"><b>⚠️ Guarda también tu código de recuperación.</b> Te lo mostraré al terminar, una sola vez. Si olvidas el PIN, con el código vuelves a entrar. Si pierdes las dos cosas, solo tu copia de seguridad exportada podrá salvar tus datos.</div>
-  ${!restaurando&&!recuperando&&hayDatos?`<p><button data-sec="exportFirst" style="width:100%">💾 Primero exportar mi copia de seguridad</button></p>
-  <p class="mute">La copia exportada va <b>sin cifrar</b>: guárdala donde solo tú puedas verla (tu correo, tu Drive).</p>`:''}
-  <p><button class="go" data-sec="create" style="width:100%;font-size:19px;padding:16px">${u.kind==='pin'&&u.step===1?'Seguir':'Crear mi PIN'}</button></p>
+  <p class="mute" style="text-align:center">Si olvidas tu PIN, no se puede recuperar. Guarda una copia de seguridad.</p>
+  ${!restaurando&&hayDatos?`<p style="text-align:center"><button data-sec="exportFirst" style="background:none;border:0;color:var(--gold);text-decoration:underline;padding:8px">💾 Guardar copia antes</button></p>`:''}
+  <p><button class="go" data-sec="create" style="width:100%;font-size:19px;padding:16px">${u.step===1?'Seguir':'Crear mi PIN'}</button></p>
   ${restaurando?`<p><button data-sec="cancelRestore" style="width:100%">Cancelar y volver</button></p>`
-   :recuperando?`<p><button data-sec="cancelRecover" style="width:100%">Cancelar</button></p>`
-   :`<p><button data-sec="later" style="width:100%">Ahora no</button></p>
-     <p class="mute" style="text-align:center">Si eliges «ahora no», tu libreta seguirá sin clave y te lo recordaré dentro de una semana. Podrás crearla cuando quieras en Contabilidad → Clave de acceso, con su código de recuperación.</p>`}
+   :`<p><button data-sec="later" style="width:100%">Ahora no</button></p>`}
  </div>`;
 }
 function secMostrarSetup(restoreData){
- SEC.ui={mode:restoreData?'restoreSetup':'setup',kind:'pin',step:1,pin1:'',pin2:'',restoreData:restoreData||null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
+ SEC.ui={mode:restoreData?'restoreSetup':'setup',kind:'pin',step:1,pin1:'',pin2:'',restoreData:restoreData||null,wipeStep:0};
  SEC.msg='';secRender();
 }
 function securityHTML(){
- if(SEC.vault)return `<div class="box"><b>🔐 Clave de acceso</b>
-  <div class="mute">Tu libreta está cifrada con tu PIN. Sin él no se ve ningún dato. Se cierra sola tras 5 minutos sin tocarla o 2 minutos en segundo plano. Si olvidas el PIN, entras con tu código de recuperación.</div>
+ if(SEC.vault)return `<div class="box"><b>🔐 Tu PIN</b>
+  <div class="mute">Tu libreta está protegida con tu PIN. Se cierra sola tras 5 minutos sin tocarla. Si olvidas tu PIN, no se puede recuperar: guarda una copia de seguridad.</div>
   <p><button class="gold" data-a="secLock">🔒 Bloquear ahora</button></p>
   <details><summary style="color:var(--gold);cursor:pointer;padding:6px 0">Cambiar mi PIN</summary>
    <label for="secActual">PIN actual</label><input id="secActual" type="password" inputmode="numeric" autocomplete="current-password">
-   <label for="secNueva1">PIN nuevo (4 números, que no sea tu año de nacimiento ni 1234)</label><input id="secNueva1" type="password" inputmode="numeric" autocomplete="new-password">
+   <label for="secNueva1">PIN nuevo (4 números)</label><input id="secNueva1" type="password" inputmode="numeric" autocomplete="new-password">
    <label for="secNueva2">Repítelo igual</label><input id="secNueva2" type="password" inputmode="numeric" autocomplete="new-password">
    <p><button class="go" data-a="secChange">Cambiar el PIN</button></p>
-   <div class="mute">Al cambiarlo, tu libreta se vuelve a cifrar con el nuevo sin perder ningún dato, y <b>tu código de recuperación sigue valiendo igual</b>.</div>
-  </details>
-  <details><summary style="color:var(--gold);cursor:pointer;padding:6px 0">Generar un código de recuperación nuevo</summary>
-   <div class="mute">Si crees que alguien ha visto tu código, genera otro: el anterior dejará de valer en cuanto confirmes el nuevo.</div>
-   <label for="secActualRec">Tu PIN actual</label><input id="secActualRec" type="password" inputmode="numeric" autocomplete="current-password">
-   <p><button class="go" data-a="secRegen">Generar código nuevo</button></p>
   </details>
   <div id="secMsg" class="mute">${esc(SEC.msg)}</div></div>`;
- return `<div class="box"><b>🔐 Clave de acceso</b>
-  <div class="mute">Todavía no tienes PIN: cualquiera que coja este móvil puede ver tu libreta. Crea el tuyo y tus datos quedarán cifrados, sin perder ninguno. Te daré un código de recuperación por si lo olvidas.</div>
+ return `<div class="box"><b>🔐 Tu PIN</b>
+  <div class="mute">Todavía no tienes PIN: cualquiera que coja este móvil puede ver tu libreta. Crea el tuyo, son 4 números y no se pierde ningún dato.</div>
   <p><button class="go" data-a="secSetup">Crear mi PIN</button></p></div>`;
 }
 function secInit(){
- if(SEC.vault){SEC.ui={mode:'unlock',kind:SEC.vault.kind||'pass',step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};secRender()}
+ if(SEC.vault){SEC.ui={mode:'unlock',kind:SEC.vault.kind||'pin',step:1,pin1:'',pin2:'',restoreData:null,wipeStep:0};secRender()}
  else if(!secAplazada())secMostrarSetup(null);
  else secOcultar();
  const toca=()=>{SEC.lastActivity=Date.now()};
@@ -556,7 +456,7 @@ document.addEventListener('click',async ev=>{
  if(a==='kind'){u.kind=b.dataset.d;u.step=1;u.pin1='';u.pin2='';SEC.msg='';secRender();return}
  if(a==='pin'){
   if(SEC.busy)return;
-  const campo=(SEC.vault&&!SEC.unlocked&&!['restoreSetup','recoverNewPass'].includes(u.mode))?'pin1':(u.step===1?'pin1':'pin2');
+  const campo=(SEC.vault&&!SEC.unlocked&&u.mode!=='restoreSetup')?'pin1':(u.step===1?'pin1':'pin2');
   if(b.dataset.d==='⌫')u[campo]=(u[campo]||'').slice(0,-1);
   else if((u[campo]||'').length<4)u[campo]=(u[campo]||'')+b.dataset.d;
   secRender();
@@ -571,64 +471,12 @@ document.addEventListener('click',async ev=>{
   const fab=$('vozFab');if(fab)fab.style.display='';
   render();return;
  }
- if(a==='exportFirst'){await exportBackup();SEC.msg='Copia exportada ✓ Guárdala fuera del móvil. Ahora crea tu PIN.';secRender();return}
- if(a==='forgot'){u.mode='recover';SEC.msg='';secRender();return}
- if(a==='backUnlock'){u.mode='unlock';SEC.msg='';secRender();return}
- if(a==='cancelRecover'){SEC.recovery=null;u.mode='unlock';SEC.msg='';secRender();return}
- if(a==='recover'){
-  if(SEC.busy)return;SEC.busy=true;
-  const codigo=$('secRecCode')?$('secRecCode').value:'';
-  try{
-   await secRecuperarConCodigo(codigo);
-   u.mode='recoverNewPass';u.kind='pin';u.step=1;u.pin1='';u.pin2='';SEC.msg='';secRender();
-  }catch(e){SEC.msg=e.message;secRender()}
-  SEC.busy=false;
-  return;
- }
- if(a==='copyCode'){
-  try{await navigator.clipboard.writeText(u.pendingCode);SEC.msg='Código copiado ✓ Pégalo en tu WhatsApp o correo y envíatelo a ti mismo.'}
-  catch(e){SEC.msg='No se pudo copiar solo: mantén pulsado el código para copiarlo a mano.'}
-  secRender();return;
- }
- if(a==='shareCode'){
-  const texto='Mi código de recuperación de Reformas: '+u.pendingCode;
-  try{
-   if(navigator.share)await navigator.share({title:'Código de recuperación de Reformas',text:texto});
-   else{await navigator.clipboard.writeText(texto);SEC.msg='Código copiado ✓ Pégalo en tu WhatsApp o correo y envíatelo a ti mismo.';secRender()}
-  }catch(e){/* compartir cancelado: no pasa nada */}
-  return;
- }
- if(a==='codeDone'){
-  const grupos=u.pendingCode.split('-');
-  const escrito=secNormCodigo($('secCodeGroup')?$('secCodeGroup').value:'');
-  if(!$('secCodeSaved')||!$('secCodeSaved').checked){
-   SEC.msg='Marca la casilla cuando lo hayas guardado fuera de esta pantalla.';secRender();return;
-  }
-  if(escrito!==secNormCodigo(grupos[1]||'')){
-   SEC.msg='El segundo grupo no coincide con el código de arriba. Míralo donde lo hayas guardado y escríbelo igual.';secRender();return;
-  }
-  try{
-   if(u.codeContext==='regen'){
-    await secRegenerarCodigo(u.pendingActual,u.pendingCode);
-    SEC.ui={mode:'none',kind:u.kind,step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
-    SEC.msg='Código de recuperación nuevo guardado ✓ El anterior ya no vale.';
-    secOcultar();const fab=$('vozFab');if(fab)fab.style.display='';render();return;
-   }
-   if(u.codeContext==='recover'){
-    await secCompletarRecuperacion(u.pendingPass,u.pendingKind,u.pendingCode);
-   }else{
-    const restaurando=u.codeContext==='restore';
-    const datos=restaurando?u.restoreData:D;
-    await secCrearClave(u.pendingPass,u.pendingKind,datos,u.pendingCode);
-    if(restaurando){D=datos;migrate()}
-   }
-   SEC.ui={mode:'none',kind:u.pendingKind,step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};
-   SEC.msg='';secOcultar();const fab=$('vozFab');if(fab)fab.style.display='';
-   hd();render();
-   alert('🔐 Listo. Tu libreta está cifrada, no se ha perdido ningún dato y tienes tu código de recuperación guardado. La próxima vez que abras la app te pedirá tu clave.');
-  }catch(e){SEC.msg=e.message;secRender()}
-  return;
- }
+ if(a==='exportFirst'){await exportBackup();SEC.msg='Copia guardada ✓ Ahora crea tu PIN.';secRender();return}
+ if(a==='forgot'){u.mode='forgot';u.wipeStep=0;SEC.msg='';secRender();return}
+ if(a==='backUnlock'){u.mode='unlock';u.wipeStep=0;SEC.msg='';secRender();return}
+ if(a==='wipeAsk'){u.wipeStep=1;SEC.msg='';secRender();return}
+ if(a==='wipeCancel'){u.wipeStep=0;SEC.msg='';secRender();return}
+ if(a==='wipeConfirm'){secEmpezarDeCero();return}
  if(a==='restore'){
   const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
   inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;
@@ -641,40 +489,39 @@ document.addEventListener('click',async ev=>{
    }).catch(()=>{SEC.msg='No se pudo leer el archivo.';secRender()})};
   inp.click();return;
  }
- if(a==='cancelRestore'){SEC.ui={mode:'unlock',kind:SEC.vault?SEC.vault.kind:'pass',step:1,pin1:'',pin2:'',restoreData:null,pendingPass:'',pendingKind:'pin',pendingCode:'',codeContext:'create',pendingActual:''};SEC.msg='';secRender();return}
+ if(a==='cancelRestore'){SEC.ui={mode:'unlock',kind:'pin',step:1,pin1:'',pin2:'',restoreData:null,wipeStep:0};SEC.msg='';secRender();return}
  if(a==='unlock'){
   if(SEC.busy)return;SEC.busy=true;
-  const clave=SEC.vault&&SEC.vault.kind==='pin'?u.pin1:($('secClave')?$('secClave').value:'');
+  const clave=u.pin1;
   try{await secDesbloquear(clave);u.pin1='';SEC.msg=''}
   catch(e){SEC.msg=e.message;u.pin1='';secRender()}
   SEC.busy=false;
   return;
  }
  if(a==='create'){
-  if(u.kind==='pin'&&u.step===1){
+  if(SEC.busy)return;
+  if(u.step===1){
    const err=secValidarClave(u.pin1,'pin');
    if(err){SEC.msg=err;secRender();return}
    u.step=2;SEC.msg='';secRender();return;
   }
-  const c1=u.kind==='pin'?u.pin1:($('secClave1')?$('secClave1').value:'');
-  const c2=u.kind==='pin'?u.pin2:($('secClave2')?$('secClave2').value:'');
-  const err=secValidarClave(c1,u.kind);
-  if(err){SEC.msg=err;secRender();return}
-  if(c1!==c2){SEC.msg='Las dos claves no coinciden. Escríbelas otra vez, iguales.';u.step=1;u.pin1='';u.pin2='';secRender();return}
-  /* Primero el código de recuperación, guardado y confirmado; el
-     cifrado se hace al terminar, para no dejar a nadie sin código. */
-  u.pendingPass=c1;u.pendingKind=u.kind;
-  u.codeContext=u.mode==='restoreSetup'?'restore':u.mode==='recoverNewPass'?'recover':'create';
-  u.pendingCode=secGenerarCodigo();
-  u.mode='showCode';SEC.msg='';secRender();
+  const err=secValidarClave(u.pin1,'pin');
+  if(err){SEC.msg=err;u.step=1;u.pin1='';u.pin2='';secRender();return}
+  if(u.pin1!==u.pin2){SEC.msg='Los dos PIN no coinciden. Escríbelos otra vez, iguales.';u.step=1;u.pin1='';u.pin2='';secRender();return}
+  SEC.busy=true;
+  try{
+   const restaurando=u.mode==='restoreSetup';
+   const datos=restaurando?u.restoreData:D;
+   await secCrearClave(u.pin1,'pin',datos);
+   if(restaurando){D=datos;migrate()}
+   SEC.ui={mode:'none',kind:'pin',step:1,pin1:'',pin2:'',restoreData:null,wipeStep:0};
+   SEC.msg='';secOcultar();const fab=$('vozFab');if(fab)fab.style.display='';
+   hd();render();
+   alert('🔐 Listo. Tu libreta está protegida con tu PIN y no se ha perdido ningún dato.');
+  }catch(e){SEC.msg=e.message;secRender()}
+  SEC.busy=false;
   return;
  }
-});
-document.addEventListener('keydown',ev=>{
- if(ev.key!=='Enter')return;
- const o=$('clavePantalla');if(!o||o.style.display==='none')return;
- if(ev.target&&ev.target.id==='secClave'){const b=o.querySelector('[data-sec="unlock"]');if(b)b.click()}
- if(ev.target&&ev.target.id==='secRecCode'){const b=o.querySelector('[data-sec="recover"]');if(b)b.click()}
 });
 
 if(!SEC.vault){try{D=JSON.parse(localStorage.getItem('obras'))||D}catch(e){saveOk=false}}
@@ -806,7 +653,7 @@ const paySummaryHTML=j=>`<div class="box"><div class="row"><span>Cobrado</span><
 const favChips=tgt=>D.favMats.length?`<div class="mute" style="margin-top:8px">Materiales frecuentes (un toque):</div><div>${D.favMats.map(f=>`<button class="chip" data-a="fav" data-id="${f.id}" data-t="${tgt}">${esc(f.n)} · ${eur(f.p)}</button>`).join('')}</div>`:'';
 function backupHTML(){
  const dias=D.lastExport?daysSince(D.lastExport):null;
- return `<div class="box"><b>Copia de seguridad</b><div class="mute">La copia exportada va <b>sin cifrar</b> aunque tu libreta tenga clave: guárdala donde solo tú puedas verla. ${D.lastExport?`Última copia: ${fecha(D.lastExport)} (hace ${dias} días).`:'Todavía no has hecho ninguna copia.'} Exporta el archivo y guárdalo fuera del móvil (tu WhatsApp, correo o Drive).</div>
+ return `<div class="box"><b>Copia de seguridad</b><div class="mute">La copia exportada va <b>sin cifrar</b> aunque tu libreta tenga PIN: guárdala donde solo tú puedas verla. ${D.lastExport?`Última copia: ${fecha(D.lastExport)} (hace ${dias} días).`:'Todavía no has hecho ninguna copia.'} Exporta el archivo y guárdalo fuera del móvil (tu WhatsApp, correo o Drive).</div>
  <p><button class="go" data-a="export">Exportar copia</button> <button data-a="importBtn">Importar copia</button></p>
  <input type="file" id="bkfile" accept=".json,application/json" style="display:none"><div id="bkmsg" class="mute">${esc(bkMsg)}</div></div>`;
 }
@@ -817,7 +664,7 @@ function alertsHTML(){
  if((D.jobs.length||D.logs.length)&&(!D.lastExport||daysSince(D.lastExport)>30))
   h+=`<div class="alert"><b>💾 Copia de seguridad</b><div class="mute">${D.lastExport?'Hace más de 30 días de tu última copia.':'Aún no has hecho ninguna copia de tus datos.'} Si se rompe el móvil, se pierde todo.</div><p><button class="gold" data-a="gotoSum">Hacer copia ahora</button></p></div>`;
  if(!SEC.vault&&secAplazada())
-  h+=`<div class="alert"><b>🔐 Tu libreta no tiene clave</b><div class="mute">Cualquiera que coja este móvil puede ver tus trabajos y cobros. Crea tu clave y quedarán cifrados, sin perder ningún dato.</div><p><button class="gold" data-a="secSetup">Crear mi clave</button></p></div>`;
+  h+=`<div class="alert"><b>🔐 Tu libreta no tiene PIN</b><div class="mute">Cualquiera que coja este móvil puede ver tus trabajos y cobros. Crea tu PIN, son 4 números y no se pierde ningún dato.</div><p><button class="gold" data-a="secSetup">Crear mi PIN</button></p></div>`;
  return h;
 }
 async function exportBackup(){
@@ -1040,19 +887,10 @@ document.addEventListener('click',ev=>{
  if(secBloqueada())return;
  if(b.dataset.a==='secSetup'){secMostrarSetup(null);return}
  if(b.dataset.a==='secLock'){secBloquear();return}
- if(b.dataset.a==='secRegen'){
-  const actual=$('secActualRec').value;
-  secVerificarClave(actual).then(()=>{
-   SEC.ui={mode:'showCode',kind:SEC.vault.kind||'pass',step:1,pin1:'',pin2:'',restoreData:null,
-    pendingPass:'',pendingKind:SEC.vault.kind||'pass',pendingCode:secGenerarCodigo(),codeContext:'regen',pendingActual:actual};
-   SEC.msg='';secRender();
-  }).catch(()=>{SEC.msg='El PIN actual no es correcto. Tu código de recuperación sigue siendo el de antes.';render()});
-  return;
- }
  if(b.dataset.a==='secChange'){
   const actual=$('secActual').value,n1=$('secNueva1').value,n2=$('secNueva2').value,tipo='pin';
   if(n1!==n2){SEC.msg='Los dos PIN nuevos no coinciden.';render();return}
-  secCambiarClave(actual,n1,tipo).then(()=>{SEC.msg='PIN cambiado ✓ Tu libreta ya está cifrada con el nuevo, sin perder ningún dato, y tu código de recuperación sigue valiendo igual.';render()})
+  secCambiarClave(actual,n1,tipo).then(()=>{SEC.msg='PIN cambiado ✓ Sin perder ningún dato.';render()})
    .catch(e=>{SEC.msg=e.message;render()});
   return;
  }
@@ -1175,9 +1013,9 @@ document.addEventListener('change',e=>{
    let parsed;try{parsed=JSON.parse(txt)}catch(e){bkMsg='Ese archivo no es una copia válida.';render();return}
    const data=parsed&&parsed.data?parsed.data:parsed;
    if(!data||!Array.isArray(data.jobs)||!Array.isArray(data.logs)){bkMsg='Ese archivo no es una copia de Reformas.';render();return}
-   if(!confirm(SEC.vault?'Importar esta copia sustituye TODOS los datos actuales. Los datos importados quedarán cifrados con tu clave actual. ¿Seguro?':'Importar esta copia sustituye TODOS los datos actuales de la app. ¿Seguro?')){bkMsg='Importación cancelada.';render();return}
+   if(!confirm(SEC.vault?'Importar esta copia sustituye TODOS los datos actuales. Los datos importados quedarán protegidos con tu PIN actual. ¿Seguro?':'Importar esta copia sustituye TODOS los datos actuales de la app. ¿Seguro?')){bkMsg='Importación cancelada.';render();return}
    D=data;migrate();invoice=budgetView=editing=null;act='';filter='';save();
-   bkMsg='Copia importada ✓ Datos recuperados: '+D.jobs.length+' trabajos, '+D.logs.length+' días apuntados.'+(SEC.vault?' Ya están cifrados con tu clave.':'');
+   bkMsg='Copia importada ✓ Datos recuperados: '+D.jobs.length+' trabajos, '+D.logs.length+' días apuntados.'+(SEC.vault?' Ya están protegidos con tu PIN.':'');
    render();
    if(!SEC.vault){try{localStorage.removeItem('reformasClaveAplazada')}catch(e){}secMostrarSetup(null)}
   }).catch(()=>{bkMsg='No se pudo leer el archivo.';render()});
@@ -2653,7 +2491,7 @@ $('vozTexto').addEventListener('keydown',e=>{if(e.key==='Enter'){const t=e.targe
 secInit();
 window.SeguridadReformas={estado:()=>({hayClave:!!SEC.vault,desbloqueada:SEC.unlocked,tipo:SEC.vault?SEC.vault.kind:null,intentos:SEC.attempts}),
  crear:secCrearClave,desbloquear:secDesbloquear,bloquear:secBloquear,cambiar:secCambiarClave,
- recuperar:secRecuperarConCodigo,completarRecuperacion:secCompletarRecuperacion,regenerar:secRegenerarCodigo,generarCodigo:secGenerarCodigo,
+ empezarDeCero:secEmpezarDeCero,
  flush:secFlush,resumen:()=>secResumen(D),_sec:SEC};
 window.VozReformas={procesar:vzProcesar,saludar:vzSaludar,pendiente:()=>VZ.pending,esperando:()=>VZ.expect,normalizar:vzNorm};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
